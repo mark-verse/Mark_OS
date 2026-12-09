@@ -54,8 +54,8 @@ class ToolRegistry:
     def register(self, spec: ToolSpec) -> ToolSpec:
         if spec.name in self._tools:
             raise ValueError(f"duplicate tool {spec.name}")
-        if spec.risk_tier is RiskTier.REVERSIBLE and spec.undo_handler is None:
-            raise ValueError(f"tier 1 tool {spec.name} needs an undo handler")
+        if spec.reversible and spec.undo_handler is None:
+            raise ValueError(f"reversible tool {spec.name} needs an undo handler")
         self._tools[spec.name] = spec
         return spec
 

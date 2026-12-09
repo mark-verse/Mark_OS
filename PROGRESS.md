@@ -66,17 +66,18 @@ Done:
 - **Tools so far:** list_dir, read_file, file_info, search_files (name, date, content) at Tier 0;
   move and create_folder at Tier 1 (undoable); delete at Tier 2 (Recycle Bin via send2trash);
   run_command (scrubbed env, no stdin, timeout kills the process, truncated and redacted output;
-  tier from the shell policy); get_datetime and system_info at Tier 0.
+  tier from the shell policy); get_datetime and system_info at Tier 0; open_file and open_url
+  at Tier 1 (opening .exe/.bat/.ps1/.lnk/.vbs and similar is raised to Tier 2; URLs must be http(s)).
 
 Still to do in Phase 2:
-- App tools (open_app, open_file, open_url, focus_window, close_app) through the Windows platform layer.
+- App tools still missing: open_app (allowlisted app names, no shell), focus_window, close_app (Tier 2).
 - web_search and fetch_page, clipboard read/write, reminders with the scheduler and OS notifications.
 - Persist "always allow" in the `permissions` table. Activity log UI with undo buttons. Edit button
   on the card. Tray menu and a global kill switch that also stops browser actions and TTS.
 - Scenario tests for 2, 3, 6, 8, 9, 11 once the brain exists (Phase 1).
 
 ## Verification done in this session
-- `uv run pytest -q`: 127 passed.
+- `uv run pytest -q`: 134 passed.
 - `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean.
 - `npx tsc --noEmit` on the app: clean.
 - **Not done here:** compiling the Tauri (Rust) app or running it on Windows. The container is

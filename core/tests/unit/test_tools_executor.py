@@ -119,4 +119,4 @@ def test_registry_definitions_and_tier1_requires_undo() -> None:
         return ToolResult("x")
 
     with pytest.raises(ValueError):
-        registry.register(ToolSpec("bad", "x", CmdInput, f, RiskTier.REVERSIBLE))
+        registry.register(ToolSpec("bad", "x", CmdInput, f, RiskTier.REVERSIBLE, reversible=True))

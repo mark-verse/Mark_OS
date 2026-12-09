@@ -17,6 +17,9 @@ _PATH_KEYS = {"path", "paths", "source", "destination", "src", "dst", "folder", 
               "file", "files", "cwd"}
 _EXFIL_TOOLS = {"send_email", "reply_email", "forward_email", "fetch_page", "browser_submit",
                 "browser_fill", "open_url", "web_search"}
+_EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
+                        ".wsf", ".wsh", ".hta", ".msi", ".msp", ".scr", ".lnk", ".pif", ".cpl", ".jar",
+                        ".reg", ".url", ".appref-ms"}
 _NEVER_ALWAYS_ALLOW = {"send_email", "reply_email", "forward_email", "delete"}
 
 
@@ -70,6 +73,13 @@ class PolicyEngine:
                 if not pv.allowed:  # sensitive, system, or outside the allowed roots
                     tier = RiskTier.FORBIDDEN
                     reasons.append(f"{key}: {pv.reason}")
+
+        if tool.name == "open_file" and tier < RiskTier.CONSEQUENTIAL:
+            suffix = "." + str(args.get("path", "")).rsplit(".", 1)[-1].lower() if "." in str(
+                args.get("path", "")) else ""
+            if suffix in _EXECUTABLE_SUFFIXES:
+                tier = RiskTier.CONSEQUENTIAL
+                reasons.append(f"opening a {suffix} file runs code")
 
         recipients = _collect_recipients(args)
         if len(recipients) > MAX_EMAIL_RECIPIENTS:
