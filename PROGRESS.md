@@ -55,7 +55,8 @@ Done:
   definitions; Tier 1 tools must declare an undo handler.
 - **Safety-gated executor** (`tools/executor.py`): validate, gate, audit before, approval (60 s
   timeout counts as deny, edited args are re-validated and re-gated), run with timeout, audit
-  after, undo journal. External output is wrapped in `<untrusted_data>`. `undo_last()` exists.
+  after, undo journal. External output is wrapped in `<untrusted_data>` and sets the request's
+  `untrusted_context` flag, so later risky calls show the provenance warning. `undo_last()` exists.
 - **Audit log** (`audit/log.py`, before and after every call, args redacted) and **undo journal**
   (`audit/undo.py`).
 - **Approval broker** (`orchestrator/approvals.py`): sends `approval_requested` cards with a
@@ -84,7 +85,7 @@ Still to do in Phase 2:
 - Scenario tests for 2, 3, 6, 8, 9, 11 once the brain exists (Phase 1).
 
 ## Verification done in this session
-- `uv run pytest -q`: 140 passed.
+- `uv run pytest -q`: 141 passed.
 - `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean.
 - `npx tsc --noEmit` and `vite build` on the app: clean.
 - CI now also runs `cargo check` for the Tauri shell on windows-latest (first real compile of the Rust side).

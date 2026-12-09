@@ -79,7 +79,7 @@ class ToolExecutor:
         if gate.decision is Decision.ASK and gate.allow_always_option and self.permissions \
                 and self.permissions.is_allowed(name, args):
             self.audit.set_decision(call_id, "approved", "always_allow_rule")
-            return await self._run(spec, args, call_id)
+            return await self._run(spec, args, call_id, ctx)
 
         if gate.decision is Decision.ASK:
             outcome = await self._ask(ApprovalRequest(name, args, gate, reason))
@@ -96,7 +96,7 @@ class ToolExecutor:
                 self.permissions.allow(name, args)
             self.audit.set_decision(call_id, "approved", "user")
 
-        return await self._run(spec, args, call_id)
+        return await self._run(spec, args, call_id, ctx)
 
     async def _rerun_edited(self, spec: ToolSpec, edited: dict[str, Any], ctx: RequestContext,
                             reason: str) -> ExecutionResult:
@@ -112,7 +112,7 @@ class ToolExecutor:
             self.audit.finish(call_id, "blocked", summary)
             return ExecutionResult("blocked", summary, call_id)
         self.audit.set_decision(call_id, "approved", "user_edit")
-        return await self._run(spec, args, call_id)
+        return await self._run(spec, args, call_id, ctx)
 
     async def _ask(self, request: ApprovalRequest) -> ApprovalOutcome:
         try:
@@ -120,7 +120,8 @@ class ToolExecutor:
         except TimeoutError:
             return ApprovalOutcome("deny")  # no answer within the timeout counts as Deny
 
-    async def _run(self, spec: ToolSpec, args: dict[str, Any], call_id: str) -> ExecutionResult:
+    async def _run(self, spec: ToolSpec, args: dict[str, Any], call_id: str,
+                   ctx: RequestContext) -> ExecutionResult:
         try:
             result = await asyncio.wait_for(spec.func(spec.input_model.model_validate(args)),
                                             timeout=spec.timeout_s)
@@ -138,6 +139,7 @@ class ToolExecutor:
         self.audit.finish(call_id, "ok", result.summary)
         summary = result.summary
         if result.untrusted:
+            ctx.untrusted_context = True  # provenance: later risky calls in this request get flagged
             summary = f"<untrusted_data>\n{summary}\n</untrusted_data>"
         return ExecutionResult("ok", summary, call_id, result.data)
 
