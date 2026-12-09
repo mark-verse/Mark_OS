@@ -37,3 +37,7 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run typecheck
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile the Tauri shell (Windows)
+        run: cargo check --manifest-path src-tauri/Cargo.toml

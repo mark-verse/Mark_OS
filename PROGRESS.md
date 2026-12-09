@@ -86,7 +86,8 @@ Still to do in Phase 2:
 ## Verification done in this session
 - `uv run pytest -q`: 140 passed.
 - `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean.
-- `npx tsc --noEmit` on the app: clean.
+- `npx tsc --noEmit` and `vite build` on the app: clean.
+- CI now also runs `cargo check` for the Tauri shell on windows-latest (first real compile of the Rust side).
 - **Not done here:** compiling the Tauri (Rust) app or running it on Windows. The container is
   Linux, so the first `npm run tauri dev` on your machine is the real check.
 
