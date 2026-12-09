@@ -22,6 +22,12 @@ class Platform(ABC):
     def shell_argv(self, command: str) -> list[str]:
         """argv used to run an already policy-checked command without shell=True."""
 
+    def read_clipboard(self) -> str:
+        raise NotImplementedError("clipboard is not supported on this platform yet")
+
+    def write_clipboard(self, text: str) -> None:
+        raise NotImplementedError("clipboard is not supported on this platform yet")
+
 
 class GenericPlatform(Platform):
     name = sys.platform

@@ -67,21 +67,34 @@ Done:
   move and create_folder at Tier 1 (undoable); delete at Tier 2 (Recycle Bin via send2trash);
   run_command (scrubbed env, no stdin, timeout kills the process, truncated and redacted output;
   tier from the shell policy); get_datetime and system_info at Tier 0; open_file and open_url
-  at Tier 1 (opening .exe/.bat/.ps1/.lnk/.vbs and similar is raised to Tier 2; URLs must be http(s)).
+  at Tier 1 (opening .exe/.bat/.ps1/.lnk/.vbs and similar is raised to Tier 2; URLs must be http(s));
+  read_clipboard (Tier 0, untrusted) and write_clipboard (Tier 1, undo restores the old text;
+  Windows uses PowerShell with the text passed via stdin).
 
 Still to do in Phase 2:
 - App tools still missing: open_app (allowlisted app names, no shell), focus_window, close_app (Tier 2).
-- web_search and fetch_page, clipboard read/write, reminders with the scheduler and OS notifications.
+- web_search and fetch_page, reminders with the scheduler and OS notifications.
 - Persist "always allow" in the `permissions` table. Activity log UI with undo buttons. Edit button
   on the card. Tray menu and a global kill switch that also stops browser actions and TTS.
 - Scenario tests for 2, 3, 6, 8, 9, 11 once the brain exists (Phase 1).
 
 ## Verification done in this session
-- `uv run pytest -q`: 134 passed.
+- `uv run pytest -q`: 135 passed.
 - `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean.
 - `npx tsc --noEmit` on the app: clean.
 - **Not done here:** compiling the Tauri (Rust) app or running it on Windows. The container is
   Linux, so the first `npm run tauri dev` on your machine is the real check.
+
+## Demo you can run on Windows (Phase 0)
+1. In `core`, run `uv sync`, then `uv run jarvis-core`. Open http://127.0.0.1:8765/health in a
+   browser; it shows status ok.
+2. In `app`, run `npm install`, then `npm run tauri dev`. The window shows **Connected**.
+3. Paste your Anthropic API key and press **Save key**. Windows Credential Manager now has a
+   generic credential named `jarvis-assistant`.
+4. Type anything in the command bar. You get a placeholder reply (the brain is Phase 1).
+   Press Esc, or Ctrl+Alt+Shift+X anywhere, and the orb flashes "cancelled" and returns to idle.
+5. Press Alt+Space to hide and show the window.
+6. Stop the core and the app shows Disconnected. Start the core again and it reconnects on its own.
 
 ## Next
 1. **Phase 1: Brain + text chat.** Agent loop on the Messages API with streaming (verify against
