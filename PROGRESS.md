@@ -74,18 +74,20 @@ Done:
   at Tier 1 (opening .exe/.bat/.ps1/.lnk/.vbs and similar is raised to Tier 2; URLs must be http(s));
   read_clipboard (Tier 0, untrusted) and write_clipboard (Tier 1, undo restores the old text;
   Windows uses PowerShell with the text passed via stdin); create_reminder and cancel_reminder
-  (Tier 1, undoable) and list_reminders (Tier 0), stored in SQLite.
+  (Tier 1, undoable) and list_reminders (Tier 0), stored in SQLite; fetch_page (Tier 0: public
+  http(s) only, localhost and private networks blocked even after redirects, 2 MB cap, HTML to text,
+  output untrusted).
 
 Still to do in Phase 2:
 - App tools still missing: open_app (allowlisted app names, no shell), focus_window, close_app (Tier 2).
-- web_search and fetch_page. Reminder firing at the due time (scheduler, Windows toast
+- web_search (use Claude's server-side web search tool if the docs confirm it). Reminder firing at the due time (scheduler, Windows toast
   notification, spoken reminder); storage and tools are done.
 - A settings screen to review and revoke always-allow rules. Activity log UI with undo buttons. Edit button
   on the card. Tray menu and a global kill switch that also stops browser actions and TTS.
 - Scenario tests for 2, 3, 6, 8, 9, 11 once the brain exists (Phase 1).
 
 ## Verification done in this session
-- `uv run pytest -q`: 141 passed.
+- `uv run pytest -q`: 150 passed.
 - `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean.
 - `npx tsc --noEmit` and `vite build` on the app: clean.
 - CI now also runs `cargo check` for the Tauri shell on windows-latest (first real compile of the Rust side).
