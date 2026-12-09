@@ -119,3 +119,9 @@ async def test_shell_cwd_is_guarded(tmp_path: Path) -> None:
     ex, _ = _executor(tmp_path)
     r = await ex.execute("run_command", {"command": "echo hello", "cwd": str(tmp_path)}, RequestContext())
     assert r.status == "blocked"
+
+
+async def test_list_running_apps(tmp_path: Path) -> None:
+    ex, _ = _executor(tmp_path)
+    r = await ex.execute("list_running_apps", {}, RequestContext())
+    assert r.status == "ok" and "running programs" in r.summary

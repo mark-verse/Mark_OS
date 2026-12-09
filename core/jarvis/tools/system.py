@@ -37,8 +37,21 @@ async def system_info(_: NoInput) -> ToolResult:
     return ToolResult(summary=str(info), data=info)
 
 
+async def list_running_apps(_: NoInput) -> ToolResult:
+    names: set[str] = set()
+    for proc in psutil.process_iter(["name"]):
+        name = proc.info.get("name")
+        if name:
+            names.add(str(name))
+    ordered = sorted(names, key=str.lower)
+    return ToolResult(summary=f"{len(ordered)} running programs: " + ", ".join(ordered[:200]),
+                      data=ordered)
+
+
 def register_system_tools(registry: ToolRegistry) -> None:
     registry.register(ToolSpec("get_datetime", "Current local date and time.", NoInput, get_datetime,
                                RiskTier.READ_ONLY, timeout_s=2))
     registry.register(ToolSpec("system_info", "Battery, disk, CPU and RAM.", NoInput, system_info,
                                RiskTier.READ_ONLY, timeout_s=5))
+    registry.register(ToolSpec("list_running_apps", "Names of running programs.", NoInput,
+                               list_running_apps, RiskTier.READ_ONLY, timeout_s=10))
