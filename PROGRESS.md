@@ -61,6 +61,9 @@ Done:
 - **Approval broker** (`orchestrator/approvals.py`): sends `approval_requested` cards with a
   spoken one-line readback and resolves them from `approval_response`. Cancel denies all pending
   approvals. Turns now run as asyncio tasks, so cancel and approvals arrive mid-turn.
+- **Always-allow rules** (`safety/permissions.py`): "Always allow this exact action" is stored as
+  tool + SHA-256 of the exact args in `permissions`. Matching calls skip the card. It is never used
+  for email, delete, or after untrusted content (enforced by the gate's `allow_always_option`).
 - **Confirmation card UI** (`app/src/components/ConfirmCard.tsx`): tool, exact args, reason,
   tier, untrusted warning, Approve / Deny / Always allow (only when offered).
 - **Tools so far:** list_dir, read_file, file_info, search_files (name, date, content) at Tier 0;
@@ -76,12 +79,12 @@ Still to do in Phase 2:
 - App tools still missing: open_app (allowlisted app names, no shell), focus_window, close_app (Tier 2).
 - web_search and fetch_page. Reminder firing at the due time (scheduler, Windows toast
   notification, spoken reminder); storage and tools are done.
-- Persist "always allow" in the `permissions` table. Activity log UI with undo buttons. Edit button
+- A settings screen to review and revoke always-allow rules. Activity log UI with undo buttons. Edit button
   on the card. Tray menu and a global kill switch that also stops browser actions and TTS.
 - Scenario tests for 2, 3, 6, 8, 9, 11 once the brain exists (Phase 1).
 
 ## Verification done in this session
-- `uv run pytest -q`: 137 passed.
+- `uv run pytest -q`: 139 passed.
 - `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean.
 - `npx tsc --noEmit` on the app: clean.
 - **Not done here:** compiling the Tauri (Rust) app or running it on Windows. The container is

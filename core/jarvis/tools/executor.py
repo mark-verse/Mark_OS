@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from jarvis.audit.log import AuditLog
 from jarvis.audit.undo import UndoJournal
+from jarvis.safety.permissions import PermissionStore
 from jarvis.safety.policy import GateResult, PolicyEngine, RequestContext
 from jarvis.safety.tiers import Decision
 from jarvis.tools.registry import ToolRegistry, ToolSpec
@@ -50,9 +51,11 @@ class ExecutionResult:
 
 class ToolExecutor:
     def __init__(self, registry: ToolRegistry, policy: PolicyEngine, audit: AuditLog,
-                 undo: UndoJournal, approver: Approver, approval_timeout_s: float = 60.0) -> None:
+                 undo: UndoJournal, approver: Approver, approval_timeout_s: float = 60.0,
+                 permissions: PermissionStore | None = None) -> None:
         self.registry, self.policy, self.audit, self.undo = registry, policy, audit, undo
         self.approver = approver
+        self.permissions = permissions
         self.approval_timeout_s = approval_timeout_s
 
     async def execute(self, name: str, raw_args: dict[str, Any], ctx: RequestContext,
@@ -73,6 +76,11 @@ class ToolExecutor:
             self.audit.finish(call_id, "blocked", summary)
             return ExecutionResult("blocked", summary, call_id)
 
+        if gate.decision is Decision.ASK and gate.allow_always_option and self.permissions \
+                and self.permissions.is_allowed(name, args):
+            self.audit.set_decision(call_id, "approved", "always_allow_rule")
+            return await self._run(spec, args, call_id)
+
         if gate.decision is Decision.ASK:
             outcome = await self._ask(ApprovalRequest(name, args, gate, reason))
             if outcome.choice == "deny":
@@ -84,6 +92,8 @@ class ToolExecutor:
                 self.audit.set_decision(call_id, "edited", "user")
                 self.audit.finish(call_id, "edited", "User edited the parameters.")
                 return await self._rerun_edited(spec, outcome.edited_args, ctx, reason)
+            if outcome.choice == "always_allow" and gate.allow_always_option and self.permissions:
+                self.permissions.allow(name, args)
             self.audit.set_decision(call_id, "approved", "user")
 
         return await self._run(spec, args, call_id)
