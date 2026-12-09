@@ -18,7 +18,7 @@
 ## Commands
 - Core: `cd core && uv sync && uv run jarvis-core` (serves 127.0.0.1:8765)
 - Tests: `cd core && uv run pytest -q`
-- Lint and types: `uv run ruff check .` and `uv run mypy jarvis/safety` (strict on safety/ and tools/)
+- Lint and types: `uv run ruff check .` and `uv run mypy jarvis/safety jarvis/tools` (strict)
 - TS protocol types: `uv run python scripts/gen_ts_types.py` (CI runs it with `--check`)
 - App: `cd app && npm install && npm run tauri dev`, type-check with `npm run typecheck`
 
@@ -41,6 +41,12 @@
   - `policy.py`: combines the above, plus a mass-email cap, untrusted-context tracking, and
     exfiltration checks for destinations not named in the user's request.
   - `redact.py`: secret masking for logs and model input.
+- `tools/registry.py` + `tools/executor.py`: every tool call goes through
+  `ToolExecutor.execute(name, args, ctx)`. It validates, gates, audits, asks for approval if
+  needed, runs with a timeout, and records undo. Never call a tool function directly from the brain.
+- `orchestrator/approvals.py`: ApprovalBroker is the executor's approver for a WebSocket
+  session. Turns run as asyncio tasks (`Session._turn`), so `cancel` and `approval_response`
+  are processed mid-turn.
 - `storage/migrations.py` holds an append-only list of migrations, tracked with
   `PRAGMA user_version`. Never edit a shipped migration.
 

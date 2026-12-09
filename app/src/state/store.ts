@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AssistantState, ServerEvent } from "../lib/protocol";
+import type { ApprovalRequestedPayload, AssistantState, ServerEvent } from "../lib/protocol";
 
 export interface ChatMessage {
   id: string;
@@ -13,6 +13,8 @@ interface JarvisStore {
   hasApiKey: boolean;
   messages: ChatMessage[];
   notice: string | null;
+  approvals: ApprovalRequestedPayload[];
+  resolveApproval: (requestId: string) => void;
   setConnection: (c: JarvisStore["connection"]) => void;
   addUserMessage: (text: string) => void;
   apply: (event: ServerEvent) => void;
@@ -24,6 +26,9 @@ export const useJarvis = create<JarvisStore>((set) => ({
   hasApiKey: false,
   messages: [],
   notice: null,
+  approvals: [],
+  resolveApproval: (requestId) =>
+    set((s) => ({ approvals: s.approvals.filter((a) => a.request_id !== requestId) })),
   setConnection: (connection) => set({ connection }),
   addUserMessage: (text) =>
     set((s) => ({ messages: [...s.messages, { id: crypto.randomUUID(), role: "user", text }] })),
@@ -33,7 +38,12 @@ export const useJarvis = create<JarvisStore>((set) => ({
         case "auth_ok":
           return { hasApiKey: event.payload.has_api_key };
         case "state_changed":
-          return { assistantState: event.payload.state };
+          // Leaving AWAITING_APPROVAL (answer, timeout or cancel) clears any open cards.
+          return event.payload.state === "awaiting_approval" || event.payload.state === "acting"
+            ? { assistantState: event.payload.state }
+            : { assistantState: event.payload.state, approvals: [] };
+        case "approval_requested":
+          return { approvals: [...s.approvals, event.payload] };
         case "assistant_delta": {
           const last = s.messages[s.messages.length - 1];
           if (last && last.id === event.payload.turn_id) {

@@ -42,22 +42,42 @@ _Last updated: 2026-12-09, 7:29 PM IST (end of the first build session)._
 - CI: GitHub Actions. Core runs on windows-latest and ubuntu-latest: ruff, mypy (strict on
   safety), pytest, and the TS-types drift check. The app type-checks on windows-latest.
 
-### Phase 2 (partial): safety core ✅
-- `safety/shell_policy.py`: Tier 3 denylist covering cmd, PowerShell and POSIX: permanent
-  deletion, formatting and partitioning, elevation, disabling Defender, the firewall or
-  updates, `curl|sh` and `iwr|iex`, encoded commands, credential stores, and writes to system
-  dirs. Read-only allowlist is Tier 0, your exact allowlist is Tier 0, everything else is Tier 2.
-- `safety/path_guard.py`: realpath and symlink resolution, allowed roots only, traversal blocked,
-  UNC and device paths blocked, sensitive paths Tier 3 even inside the roots.
-- `safety/policy.py`: the gate. It has a mass-email cap (more than 10 recipients is Tier 3) and an
-  untrusted-context flag. Data sent to a destination you didn't name needs confirmation, and
-  "always allow" is never offered for email, delete, or after untrusted content.
-- Red-team test suite: 104 tests pass (shell, path traversal, symlink escape, credential paths,
-  mass email, prompt-injection exfiltration).
+### Phase 2 (in progress): tools + safety gate
+Done:
+- **Safety core:** `safety/shell_policy.py` (Tier 3 denylist for cmd, PowerShell and POSIX:
+  permanent deletion, formatting, elevation, disabling Defender, the firewall or updates,
+  `curl|sh` and `iwr|iex`, encoded commands, credential stores, system dirs), `safety/path_guard.py`
+  (realpath and symlinks, allowed roots only, UNC blocked, sensitive paths Tier 3),
+  `safety/policy.py` (the gate: path checks on every path-like argument including lists and
+  `cwd`, mass-email cap, untrusted-context flag, unnamed-destination exfiltration check, no
+  "always allow" for email, delete or after untrusted content).
+- **Tool registry** (`tools/registry.py`): Pydantic input models produce Messages API tool
+  definitions; Tier 1 tools must declare an undo handler.
+- **Safety-gated executor** (`tools/executor.py`): validate, gate, audit before, approval (60 s
+  timeout counts as deny, edited args are re-validated and re-gated), run with timeout, audit
+  after, undo journal. External output is wrapped in `<untrusted_data>`. `undo_last()` exists.
+- **Audit log** (`audit/log.py`, before and after every call, args redacted) and **undo journal**
+  (`audit/undo.py`).
+- **Approval broker** (`orchestrator/approvals.py`): sends `approval_requested` cards with a
+  spoken one-line readback and resolves them from `approval_response`. Cancel denies all pending
+  approvals. Turns now run as asyncio tasks, so cancel and approvals arrive mid-turn.
+- **Confirmation card UI** (`app/src/components/ConfirmCard.tsx`): tool, exact args, reason,
+  tier, untrusted warning, Approve / Deny / Always allow (only when offered).
+- **Tools so far:** list_dir, read_file, file_info, search_files (name, date, content) at Tier 0;
+  move and create_folder at Tier 1 (undoable); delete at Tier 2 (Recycle Bin via send2trash);
+  run_command (scrubbed env, no stdin, timeout kills the process, truncated and redacted output;
+  tier from the shell policy); get_datetime and system_info at Tier 0.
+
+Still to do in Phase 2:
+- App tools (open_app, open_file, open_url, focus_window, close_app) through the Windows platform layer.
+- web_search and fetch_page, clipboard read/write, reminders with the scheduler and OS notifications.
+- Persist "always allow" in the `permissions` table. Activity log UI with undo buttons. Edit button
+  on the card. Tray menu and a global kill switch that also stops browser actions and TTS.
+- Scenario tests for 2, 3, 6, 8, 9, 11 once the brain exists (Phase 1).
 
 ## Verification done in this session
-- `uv run pytest -q`: 104 passed.
-- `uv run ruff check .`: clean. `uv run mypy jarvis/safety` (strict): clean.
+- `uv run pytest -q`: 127 passed.
+- `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean.
 - `npx tsc --noEmit` on the app: clean.
 - **Not done here:** compiling the Tauri (Rust) app or running it on Windows. The container is
   Linux, so the first `npm run tauri dev` on your machine is the real check.
@@ -66,11 +86,7 @@ _Last updated: 2026-12-09, 7:29 PM IST (end of the first build session)._
 1. **Phase 1: Brain + text chat.** Agent loop on the Messages API with streaming (verify against
    current docs first), model router (fast/default/deep from config), conversation storage, usage
    and cost tracking, budget guard (warn at 80%, block at 100%), cancel mid-stream.
-2. **Phase 2 (rest).** Tool registry (Pydantic input models, then JSON schema), audit log
-   (before and after every call), undo journal, approval flow with confirmation cards (60 s
-   timeout counts as deny), the kill switch cancelling subprocesses. Tools: system, files
-   (send2trash for delete), apps, shell (scrubbed env, timeout, truncation), web search/fetch,
-   clipboard, reminders.
+2. **Phase 2 (rest).** See "Still to do in Phase 2" above.
 3. Phases 3 to 8 as in the spec: memory, voice, vision and browser, Google and MCP, proactive
    features and computer use, packaging.
 
@@ -81,4 +97,6 @@ _Last updated: 2026-12-09, 7:29 PM IST (end of the first build session)._
 - `requires-python` is `>=3.12,<3.14` to keep the lock resolvable.
 - The tray icon and menu are not implemented yet (Phase 1/2 UI work). The app icons are simple
   generated placeholders.
-- `user_text` replies are placeholders until Phase 1.
+- `user_text` replies are placeholders until Phase 1. The brain should call
+  `ToolExecutor.execute` with `session.approvals.request` as the approver.
+- The GitHub push was blocked at first (403) and works now that GitHub is connected.

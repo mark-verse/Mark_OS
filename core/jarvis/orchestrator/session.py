@@ -6,10 +6,12 @@ at `_handle_user_text`.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 
 from jarvis import secrets
 from jarvis.logging_setup import get_logger
+from jarvis.orchestrator.approvals import ApprovalBroker
 from jarvis.orchestrator.state import AssistantState, StateMachine
 from jarvis.server import events as ev
 
@@ -22,6 +24,8 @@ class Session:
         self._send = send
         self._pending: list[ev.BaseModel] = []
         self.machine = StateMachine(on_change=self._queue_state)
+        self.approvals = ApprovalBroker(send)
+        self._turn: asyncio.Task[None] | None = None
 
     def _queue_state(self, previous: AssistantState, current: AssistantState) -> None:
         self._pending.append(
@@ -41,8 +45,15 @@ class Session:
             await self._handle_settings(event)
         elif isinstance(event, ev.Cancel):
             await self.cancel()
+        elif isinstance(event, ev.ApprovalResponse):
+            self.approvals.resolve(event.payload)
         elif isinstance(event, ev.UserText):
-            await self._handle_user_text(event)
+            # Turns run as tasks so cancel and approval answers are received while a turn runs.
+            if self._turn and not self._turn.done():
+                await self._send(ev.Error(payload=ev.ErrorPayload(
+                    message="Still working on the last request. Say stop to cancel it.", code="busy")))
+                return
+            self._turn = asyncio.create_task(self._handle_user_text(event))
         else:
             await self._send(ev.Error(payload=ev.ErrorPayload(
                 message=f"'{getattr(event, 'type', '?')}' is not available yet in this build.",
@@ -50,6 +61,14 @@ class Session:
             )))
 
     async def cancel(self) -> None:
+        """Kill switch: deny pending approvals, cancel the running turn, return to IDLE."""
+        self.approvals.cancel_all()
+        if self._turn and not self._turn.done():
+            self._turn.cancel()
+            try:
+                await self._turn
+            except asyncio.CancelledError:
+                pass
         await self.set_state(AssistantState.CANCELLED)
         await self.set_state(AssistantState.IDLE)
 

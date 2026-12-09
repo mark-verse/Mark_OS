@@ -87,3 +87,14 @@ def test_invalid_event_returns_error(client: TestClient) -> None:
         ws.receive_text()
         ws.send_text(json.dumps({"type": "nope", "id": "5", "payload": {}}))
         assert json.loads(ws.receive_text())["type"] == "error"
+
+
+def test_approval_response_for_unknown_request_is_ignored(client: TestClient) -> None:
+    with client.websocket_connect("/ws") as ws:
+        _auth(ws)
+        ws.receive_text()
+        ws.send_text(json.dumps({"type": "approval_response", "id": "6",
+                                 "payload": {"request_id": "nope", "choice": "approve"}}))
+        ws.send_text(json.dumps({"type": "cancel", "id": "7", "payload": {}}))
+        states = [json.loads(ws.receive_text())["payload"]["state"] for _ in range(2)]
+        assert states == ["cancelled", "idle"]

@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { ApiKeyForm } from "./components/ApiKeyForm";
 import { CommandBar } from "./components/CommandBar";
+import { ConfirmCard } from "./components/ConfirmCard";
 import { StatusOrb } from "./components/StatusOrb";
 import { core } from "./lib/ws";
 import { useJarvis } from "./state/store";
 
 export default function App() {
-  const { connection, assistantState, hasApiKey, messages, notice, apply, setConnection } = useJarvis();
+  const { connection, assistantState, hasApiKey, messages, notice, approvals, apply, setConnection } = useJarvis();
 
   useEffect(() => {
     const offEvent = core.onEvent(apply);
@@ -56,6 +57,9 @@ export default function App() {
           >
             {m.text}
           </div>
+        ))}
+        {approvals.map((a) => (
+          <ConfirmCard key={a.request_id} request={a} />
         ))}
       </section>
 
