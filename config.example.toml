@@ -1,0 +1,47 @@
+# Jarvis configuration (non-secret settings only).
+# Copy to %LOCALAPPDATA%\Jarvis\config.toml and edit.
+# Secrets (Anthropic API key, OAuth tokens) live ONLY in Windows Credential Manager.
+
+assistant_name = "Jarvis"
+
+[models]
+# Verify current model IDs at https://platform.claude.com/docs before changing.
+fast = "claude-haiku-5-5"      # routing, memory extraction, summaries
+default = "claude-sonnet-5-5"  # normal agent loop
+deep = "claude-opus-5-5"       # complex planning, "think hard"
+
+[budget]
+# PLACEHOLDER caps: set your own. Warn at warn_ratio, block API calls at 100%.
+daily_usd = 2.0
+monthly_usd = 20.0
+warn_ratio = 0.8
+
+[server]
+host = "127.0.0.1"   # loopback only; anything else is rejected
+port = 8765
+
+[safety]
+# Empty list = Documents, Downloads, Desktop in your user profile.
+allowed_roots = []
+projects_folder = ""            # e.g. "C:/Users/you/Projects"
+approval_timeout_s = 60         # no answer counts as Deny
+max_tool_calls_per_request = 20
+max_request_seconds = 300
+shell_timeout_s = 60
+shell_output_limit = 20000
+# Exact commands that may run without a confirmation card (Tier 3 patterns still win).
+allowlisted_commands = []       # e.g. ["npm run dev"]
+
+[hotkeys]
+command_bar = "Alt+Space"       # may clash with PowerToys Run; change if needed
+kill_switch = "Ctrl+Alt+Shift+X"
+push_to_talk = "Ctrl+Alt+Space"
+
+[voice]
+enabled = false                 # Phase 4
+wake_word = "hey_jarvis"
+wake_sensitivity = 0.5
+stt_model = "small"             # base | small | medium
+language = "en"                 # "hi" or "auto" for Hindi / Hinglish
+tts_voice = "en_US-lessac-medium"
+save_debug_audio = false
