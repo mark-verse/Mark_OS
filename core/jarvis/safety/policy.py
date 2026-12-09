@@ -13,7 +13,8 @@ from jarvis.safety.tiers import Decision, RiskTier, decision_for_tier
 MAX_EMAIL_RECIPIENTS = 10
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _URL = re.compile(r"https?://[^\s\"'<>]+", re.I)
-_PATH_KEYS = {"path", "source", "destination", "src", "dst", "folder", "directory", "file"}
+_PATH_KEYS = {"path", "paths", "source", "destination", "src", "dst", "folder", "directory",
+              "file", "files", "cwd"}
 _EXFIL_TOOLS = {"send_email", "reply_email", "forward_email", "fetch_page", "browser_submit",
                 "browser_fill", "open_url", "web_search"}
 _NEVER_ALWAYS_ALLOW = {"send_email", "reply_email", "forward_email", "delete"}
@@ -62,13 +63,12 @@ class PolicyEngine:
             tier, reasons = verdict.tier, [verdict.reason]
 
         for key, value in args.items():
-            if key.lower() in _PATH_KEYS and isinstance(value, str):
-                pv = self.path_guard.check(value)
-                if pv.tier is RiskTier.FORBIDDEN:
+            if key.lower() not in _PATH_KEYS or value is None:
+                continue
+            for item in value if isinstance(value, list) else [value]:
+                pv = self.path_guard.check(str(item))
+                if not pv.allowed:  # sensitive, system, or outside the allowed roots
                     tier = RiskTier.FORBIDDEN
-                    reasons.append(f"{key}: {pv.reason}")
-                elif not pv.allowed:
-                    tier = max(tier, RiskTier.FORBIDDEN)
                     reasons.append(f"{key}: {pv.reason}")
 
         recipients = _collect_recipients(args)

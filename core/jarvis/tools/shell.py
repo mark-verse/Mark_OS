@@ -1,0 +1,61 @@
+"""run_command: policy-checked shell execution with a scrubbed environment, timeout and truncation.
+
+The tier comes from safety.shell_policy via the policy engine; this module only executes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+
+from pydantic import BaseModel, Field
+
+from jarvis.platform import get_platform
+from jarvis.safety.redact import redact_text
+from jarvis.safety.tiers import RiskTier
+from jarvis.tools.registry import ToolRegistry, ToolResult, ToolSpec
+
+_SAFE_ENV_KEYS = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE",
+                  "HOMEDRIVE", "HOMEPATH", "HOME", "LANG", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES",
+                  "PROGRAMFILES(X86)", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "USERNAME"}
+_SECRETISH = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
+
+
+class RunCommandInput(BaseModel):
+    command: str = Field(description="The exact command to run (PowerShell on Windows)")
+    cwd: str | None = Field(None, description="Absolute working directory inside allowed folders")
+
+
+def scrubbed_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items()
+            if k.upper() in _SAFE_ENV_KEYS and not _SECRETISH.search(k)}
+
+
+def make_run_command(timeout_s: float = 60.0, output_limit: int = 20_000) -> ToolSpec:
+    async def run_command(args: RunCommandInput) -> ToolResult:
+        proc = await asyncio.create_subprocess_exec(
+            *get_platform().shell_argv(args.command),
+            cwd=args.cwd, env=scrubbed_env(),
+            stdin=asyncio.subprocess.DEVNULL,  # no interactive prompts
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+        except (TimeoutError, asyncio.CancelledError):
+            proc.kill()  # kill switch / timeout: never leave the process running
+            await proc.wait()
+            raise
+        text = redact_text(out.decode("utf-8", errors="replace"))
+        if len(text) > output_limit:
+            text = text[:output_limit] + "\n[output truncated]"
+        return ToolResult(summary=f"exit code {proc.returncode}\n{text}", untrusted=True,
+                          data={"exit_code": proc.returncode})
+
+    # Default tier 2; the policy engine lowers allowlisted read-only commands to tier 0.
+    return ToolSpec("run_command", "Run a shell command (PowerShell on Windows).", RunCommandInput,
+                    run_command, RiskTier.CONSEQUENTIAL, timeout_s=timeout_s + 5)
+
+
+def register_shell_tool(registry: ToolRegistry, timeout_s: float = 60.0, output_limit: int = 20_000) -> None:
+    registry.register(make_run_command(timeout_s, output_limit))

@@ -1,0 +1,135 @@
+"""More file tools: read_file, file_info, search_files (Tier 0), create_folder (Tier 1), delete (Tier 2).
+
+Delete always goes to the OS trash (Recycle Bin) via send2trash; permanent deletion is Tier 3.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import fnmatch
+import os
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+from send2trash import send2trash
+
+from jarvis.safety.tiers import RiskTier
+from jarvis.tools.registry import ToolRegistry, ToolResult, ToolSpec
+
+MAX_READ_BYTES = 200_000
+MAX_CONTENT_SCAN_BYTES = 2_000_000
+TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".py", ".js", ".ts", ".html", ".xml", ".log", ".toml",
+                 ".yaml", ".yml", ".ini", ".cfg"}
+
+
+class PathInput(BaseModel):
+    path: str = Field(description="Absolute path inside your allowed folders")
+
+
+class SearchInput(BaseModel):
+    path: str = Field(description="Absolute folder to search (recursively)")
+    name_pattern: str = Field("*", description="Glob for file names, e.g. '*lease*.pdf'")
+    modified_within_days: int | None = Field(None, ge=1, le=3650)
+    content_contains: str | None = Field(None, description="Case-insensitive text to find in text files")
+    max_results: int = Field(50, ge=1, le=500)
+
+
+class DeleteInput(BaseModel):
+    paths: list[str] = Field(description="Absolute paths to move to the Recycle Bin",
+                             min_length=1, max_length=200)
+
+    @property
+    def path(self) -> str:  # first path, for display
+        return self.paths[0]
+
+
+async def read_file(args: PathInput) -> ToolResult:
+    def _read() -> str:
+        with open(args.path, "rb") as handle:
+            raw = handle.read(MAX_READ_BYTES + 1)
+        text = raw[:MAX_READ_BYTES].decode("utf-8", errors="replace")
+        return text + ("\n[truncated]" if len(raw) > MAX_READ_BYTES else "")
+
+    return ToolResult(summary=await asyncio.to_thread(_read), untrusted=True)
+
+
+async def file_info(args: PathInput) -> ToolResult:
+    st = os.stat(args.path)
+    info = {"path": args.path, "is_dir": os.path.isdir(args.path), "size": st.st_size,
+            "modified": datetime.fromtimestamp(st.st_mtime, UTC).isoformat()}
+    return ToolResult(summary=str(info), data=info)
+
+
+async def search_files(args: SearchInput) -> ToolResult:
+    def _search() -> list[dict[str, Any]]:
+        cutoff = time.time() - args.modified_within_days * 86400 if args.modified_within_days else None
+        needle = args.content_contains.lower() if args.content_contains else None
+        hits: list[dict[str, Any]] = []
+        for dirpath, dirnames, filenames in os.walk(args.path):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            for name in filenames:
+                if not fnmatch.fnmatch(name.lower(), args.name_pattern.lower()):
+                    continue
+                full = Path(dirpath) / name
+                try:
+                    st = full.stat()
+                except OSError:
+                    continue
+                if cutoff and st.st_mtime < cutoff:
+                    continue
+                if needle:
+                    if full.suffix.lower() not in TEXT_SUFFIXES or st.st_size > MAX_CONTENT_SCAN_BYTES:
+                        continue
+                    if needle not in full.read_text(encoding="utf-8", errors="ignore").lower():
+                        continue
+                hits.append({"path": str(full), "size": st.st_size,
+                             "modified": datetime.fromtimestamp(st.st_mtime, UTC).isoformat()})
+                if len(hits) >= args.max_results:
+                    return hits
+        return hits
+
+    hits = await asyncio.to_thread(_search)
+    listing = "\n".join(h["path"] for h in hits)
+    return ToolResult(summary=f"{len(hits)} match(es)\n{listing}", data=hits, untrusted=True)
+
+
+async def create_folder(args: PathInput) -> ToolResult:
+    target = Path(args.path)
+    if target.exists():
+        raise FileExistsError(f"{target} already exists")
+    target.mkdir(parents=True)
+    return ToolResult(summary=f"Created folder {target}", inverse={"path": str(target)})
+
+
+async def undo_create_folder(inverse: dict[str, Any]) -> str:
+    target = Path(inverse["path"])
+    if any(target.iterdir()):
+        raise OSError(f"cannot undo: {target} is no longer empty")
+    target.rmdir()  # removing a folder we created that is still empty; nothing is lost
+    return f"Removed the empty folder {target}"
+
+
+async def delete(args: DeleteInput) -> ToolResult:
+    missing = [p for p in args.paths if not os.path.exists(p)]
+    if missing:
+        raise FileNotFoundError(f"not found: {', '.join(missing[:5])}")
+    for p in args.paths:
+        await asyncio.to_thread(send2trash, p)
+    return ToolResult(summary=f"Moved {len(args.paths)} item(s) to the Recycle Bin.")
+
+
+def register_more_file_tools(registry: ToolRegistry) -> None:
+    registry.register(ToolSpec("read_file", "Read a text file (truncated).", PathInput, read_file,
+                               RiskTier.READ_ONLY, timeout_s=15))
+    registry.register(ToolSpec("file_info", "Size and dates of a file or folder.", PathInput, file_info,
+                               RiskTier.READ_ONLY, timeout_s=5))
+    registry.register(ToolSpec("search_files", "Find files by name, modified date and text content.",
+                               SearchInput, search_files, RiskTier.READ_ONLY, timeout_s=60))
+    registry.register(ToolSpec("create_folder", "Create a folder (undoable).", PathInput, create_folder,
+                               RiskTier.REVERSIBLE, reversible=True, undo_handler=undo_create_folder,
+                               timeout_s=10))
+    registry.register(ToolSpec("delete", "Move files to the Recycle Bin (needs approval).", DeleteInput,
+                               delete, RiskTier.CONSEQUENTIAL, timeout_s=60))
