@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { ApprovalRequestedPayload, AssistantState, ServerEvent } from "../lib/protocol";
 
+export type KeyType = "free" | "paid";
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "system";
@@ -11,11 +13,15 @@ interface JarvisStore {
   connection: "connecting" | "connected" | "disconnected";
   assistantState: AssistantState;
   hasApiKey: boolean;
+  keyType: KeyType;
+  usageSummary: string | null;
+  usageWarn: boolean;
   messages: ChatMessage[];
   notice: string | null;
   approvals: ApprovalRequestedPayload[];
   resolveApproval: (requestId: string) => void;
   setConnection: (c: JarvisStore["connection"]) => void;
+  setKeyType: (k: KeyType) => void;
   addUserMessage: (text: string) => void;
   apply: (event: ServerEvent) => void;
 }
@@ -24,19 +30,29 @@ export const useJarvis = create<JarvisStore>((set) => ({
   connection: "connecting",
   assistantState: "idle",
   hasApiKey: false,
+  keyType: "free",
+  usageSummary: null,
+  usageWarn: false,
   messages: [],
   notice: null,
   approvals: [],
   resolveApproval: (requestId) =>
     set((s) => ({ approvals: s.approvals.filter((a) => a.request_id !== requestId) })),
   setConnection: (connection) => set({ connection }),
+  setKeyType: (keyType) => set({ keyType }),
   addUserMessage: (text) =>
     set((s) => ({ messages: [...s.messages, { id: crypto.randomUUID(), role: "user", text }] })),
   apply: (event) =>
     set((s) => {
       switch (event.type) {
         case "auth_ok":
-          return { hasApiKey: event.payload.has_api_key };
+          return { hasApiKey: event.payload.has_api_key, keyType: event.payload.key_type ?? "free" };
+        case "usage_updated":
+          return {
+            usageSummary: event.payload.summary,
+            usageWarn: event.payload.warn ?? false,
+            keyType: event.payload.key_type,
+          };
         case "state_changed":
           // Leaving AWAITING_APPROVAL (answer, timeout or cancel) clears any open cards.
           return event.payload.state === "awaiting_approval" || event.payload.state === "acting"
