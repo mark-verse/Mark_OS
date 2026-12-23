@@ -10,16 +10,9 @@ from pydantic import BaseModel, Field
 
 from jarvis.brain.gemini import function_declarations
 from jarvis.brain.schema import ALLOWED_KEYS, clean_schema
+from jarvis.config import JarvisConfig
 from jarvis.storage.db import open_database
-from jarvis.tools.apps import register_app_tools
-from jarvis.tools.clipboard import register_clipboard_tools
-from jarvis.tools.files import register_file_tools
-from jarvis.tools.files_more import register_more_file_tools
-from jarvis.tools.registry import ToolRegistry
-from jarvis.tools.reminders import register_reminder_tools
-from jarvis.tools.shell import register_shell_tool
-from jarvis.tools.system import register_system_tools
-from jarvis.tools.web import register_web_tools
+from jarvis.tools.catalog import build_registry
 
 
 class Inner(BaseModel):
@@ -53,16 +46,6 @@ def schema_nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield from schema_nodes(node["items"])
 
 
-def full_registry() -> ToolRegistry:
-    reg = ToolRegistry()
-    for register in (register_file_tools, register_more_file_tools, register_app_tools,
-                     register_clipboard_tools,
-                     register_system_tools, register_web_tools, register_shell_tool):
-        register(reg)
-    register_reminder_tools(reg, open_database(":memory:"))
-    return reg
-
-
 def test_clean_schema() -> None:
     s = clean_schema(Sample.model_json_schema())
     assert s["properties"]["cwd"] == {"type": "string", "description": "Folder"}
@@ -94,7 +77,7 @@ def test_recursive_model_is_cut_off() -> None:
 
 
 def test_every_registered_tool_cleans_to_the_safe_subset() -> None:
-    reg = full_registry()
+    reg = build_registry(JarvisConfig(), open_database(":memory:"))
     definitions = reg.definitions()
     assert len(definitions) >= 15
     for definition in definitions:
