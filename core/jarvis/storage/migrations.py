@@ -114,4 +114,26 @@ MIGRATIONS: list[str] = [
     CREATE INDEX idx_tool_calls_started ON tool_calls(started_at);
     CREATE INDEX idx_reminders_due ON reminders(status, due_at);
     """,
+    # 0002 - brain usage meter (free-tier request counts, paid spend) and small app settings.
+    """
+    CREATE TABLE brain_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT NOT NULL,
+        day_pt TEXT NOT NULL,
+        day_local TEXT NOT NULL,
+        month_local TEXT NOT NULL,
+        model TEXT NOT NULL,
+        key_type TEXT NOT NULL,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_cached INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_brain_usage_model_day ON brain_usage(model, day_pt);
+    CREATE INDEX idx_brain_usage_month ON brain_usage(month_local);
+    CREATE TABLE app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    """,
 ]
