@@ -75,6 +75,11 @@ _REPLIES: dict[str, dict[Lang, str]] = {
         "ta": "மன்னிக்கவும், அதற்கு என்னிடம் பதில் இல்லை. வேறு விதமாகச் சொல்ல முடியுமா?",
         "tanglish": "Sorry, adhukku enkitta answer illa. Vera maadhiri solla mudiyuma?",
     },
+    "cut_off": {
+        "en": "(My answer was cut short.)",
+        "ta": "(என் பதில் பாதியில் நின்றுவிட்டது.)",
+        "tanglish": "(En answer paadhiyila ninnuduchu.)",
+    },
     "time": {
         "en": "It's {time}.",
         "ta": "இப்போது நேரம் {time}.",
