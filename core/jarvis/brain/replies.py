@@ -45,6 +45,12 @@ _REPLIES: dict[str, dict[Lang, str]] = {
         "ta": "சரி, உங்கள் செலவு வரம்பைத் தாண்ட மாட்டேன். வரம்பை config.toml-இல் மாற்றலாம்.",
         "tanglish": "Seri, unga spending limit ah thaanda maaten. Limit ah config.toml la maathalaam.",
     },
+    "budget_no_answer": {
+        "en": "No answer came about your spending limit, so I stopped. Ask again when you're ready.",
+        "ta": "செலவு வரம்பு பற்றி உங்கள் பதில் வரவில்லை, அதனால் நிறுத்திவிட்டேன். தயாரானதும் மீண்டும் கேளுங்கள்.",
+        "tanglish": "Spending limit pathi unga answer varala, adhanaala stop panniten. "
+                    "Ready aanadhum thirumba kelunga.",
+    },
     "unreachable": {
         "en": "I couldn't reach Gemini. Please check your internet connection and try again.",
         "ta": "Gemini-ஐ அணுக முடியவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.",

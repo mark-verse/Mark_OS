@@ -58,7 +58,7 @@ HarnessFactory = Callable[..., Harness]
 
 @pytest.fixture
 def harness(tmp_path: Path) -> HarnessFactory:
-    def build(key_type: str, replies: list[ModelReply | Exception], approve: bool = True,
+    def build(key_type: str, replies: list[ModelReply | Exception], approve: bool | None = True,
               max_tool_calls: int = 20, history_turns: int = 6, max_request_seconds: int = 300) -> Harness:
         conn = open_database(tmp_path / f"jarvis-{len(list(tmp_path.glob('*.db')))}.db")
         config = JarvisConfig(
@@ -76,6 +76,8 @@ def harness(tmp_path: Path) -> HarnessFactory:
 
         async def approver(request: ApprovalRequest) -> ApprovalOutcome:
             approvals.append(request)
+            if approve is None:
+                raise TimeoutError  # the owner never answers the card
             return ApprovalOutcome("approve" if approve else "deny")
 
         async def send(event: BaseModel) -> None:
@@ -344,3 +346,21 @@ async def test_deep_request_uses_deep_model_and_thinking(harness: HarnessFactory
     h = harness("free", [text_reply("ok")])
     r = await h.agent.run_turn("think carefully about my folders")
     assert (r.model, h.model.calls[0]["thinking"]) == ("gemini-helium", "medium")
+
+
+async def test_empty_answer_is_not_kept_as_a_model_message(harness: HarnessFactory) -> None:
+    empty = ModelReply(text="", tool_calls=[], usage=Usage(100, 0, 0), message=None, finish_reason="stop")
+    h = harness("free", [empty, text_reply("ok")])
+    assert (await h.agent.run_turn("hello")).text == reply("empty", "en")
+    await h.agent.run_turn("again")
+    history = h.model.calls[-1]["history"]
+    assert None not in history and history[1] == {"role": "model", "text": reply("empty", "en")}
+
+
+async def test_unanswered_budget_card_asks_again_next_time(harness: HarnessFactory) -> None:
+    h = harness("paid", [text_reply("later")], approve=None)
+    h.meter.record("gemini-helium", "paid", Usage(0, 0, 1_500_000))
+    r = await h.agent.run_turn("hi")
+    assert r.stop_reason == "budget" and h.model.calls == [] and not h.meter.overage_declined("month")
+    await h.agent.run_turn("hi again")
+    assert len(h.approvals) == 2  # asked again, not switched off for the rest of the month

@@ -39,6 +39,9 @@ log = get_logger(__name__)
 
 _INTERNAL_ERROR = "Something went wrong on my side. Please try again."
 _EMPTY_KEY = "That API key is empty. Copy the key from Google AI Studio and paste it again."
+_KEY_NOT_SAVED = ("Windows Credential Manager would not store the key, so it was not saved. "
+                  "On a work laptop a security policy can block this; "
+                  "your IT team can say whether it is allowed.")
 _KEY_TYPE_NOTES = {
     "free": "Free tier: I'll ask before sending your files, clipboard or command output to Gemini.",
     "paid": "Paid or credits: I'll track the estimated cost against your budget.",
@@ -135,11 +138,19 @@ class Session:
             if not key:
                 await self._send(ev.Error(payload=ev.ErrorPayload(message=_EMPTY_KEY, code="bad_key")))
             else:
-                secrets.set_secret(secrets.GEMINI_API_KEY, key)
-                log.info("api_key_saved")
-                await self._send(ev.Notification(payload=ev.NotificationPayload(
-                    title="API key saved", body="Stored in Windows Credential Manager.", level="success")))
-                changed = True
+                try:
+                    secrets.set_secret(secrets.GEMINI_API_KEY, key)
+                except Exception as exc:  # noqa: BLE001 - Windows can refuse (a policy can block saving)
+                    error = redact_text(f"{type(exc).__name__}: {exc}")
+                    log.warning("api_key_save_failed", error=error)
+                    await self._send(ev.Error(payload=ev.ErrorPayload(message=_KEY_NOT_SAVED,
+                                                                      code="key_not_saved")))
+                else:
+                    log.info("api_key_saved")
+                    await self._send(ev.Notification(payload=ev.NotificationPayload(
+                        title="API key saved", body="Stored in Windows Credential Manager.",
+                        level="success")))
+                    changed = True
         if payload.key_type is not None:
             self._services.settings.set_key_type(payload.key_type)
             log.info("key_type_saved", key_type=payload.key_type)

@@ -285,3 +285,22 @@ def test_approval_response_for_unknown_request_is_ignored(client: TestClient) ->
         _send(ws, "cancel", {})
         states = [json.loads(ws.receive_text())["payload"]["state"] for _ in range(2)]
         assert states == ["cancelled", "idle"]
+
+
+def test_key_store_failure_is_explained_and_window_stays_connected(
+        client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(name: str, value: str) -> None:  # e.g. a work laptop whose policy blocks saved credentials
+        raise OSError(1312, "CredWrite", "A specified logon session does not exist.")
+
+    monkeypatch.setattr(secrets, "set_secret", refuse)
+    with client.websocket_connect("/ws") as ws:
+        _auth(ws)
+        ws.receive_text()
+        _send(ws, "settings_update", {"gemini_api_key": "AIzaSyFakeKeyForTests1234567890abcdefg"})
+        err = json.loads(ws.receive_text())
+        assert (err["type"], err["payload"]["code"]) == ("error", "key_not_saved")
+        assert "Credential Manager" in err["payload"]["message"] and "AIza" not in json.dumps(err)
+        _send(ws, "user_text", {"text": "what time is it?"})
+        done = collect_until(ws, lambda e: e["type"] == "assistant_done")
+        assert done[-1]["payload"]["stop_reason"] == "quick_command"
+    assert not secrets.has_secret(secrets.GEMINI_API_KEY)

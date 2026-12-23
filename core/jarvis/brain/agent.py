@@ -51,7 +51,7 @@ from jarvis.server.events import (
     new_id,
 )
 from jarvis.storage.settings import KeyType
-from jarvis.tools.executor import ApprovalOutcome, ApprovalRequest, Approver, ToolExecutor
+from jarvis.tools.executor import ApprovalRequest, Approver, ToolExecutor
 from jarvis.tools.registry import ToolRegistry
 
 log = get_logger(__name__)
@@ -140,6 +140,8 @@ class Agent:
 
                 if not answer.tool_calls:
                     final = self._final_text(answer, lang)
+                    if not answer.text.strip():  # nothing usable came back: remember the line the owner saw
+                        turn[-1] = self._model.assistant_message(final)
                     self._keep(turn)
                     log.info("brain.turn", stop="end_turn", model=route.model, steps=calls_used,
                              tokens_in=usage.input_tokens, tokens_out=usage.output_tokens, cost_usd=cost)
@@ -246,8 +248,8 @@ class Agent:
         try:
             outcome = await asyncio.wait_for(self._confirm(request),
                                              timeout=self._config.safety.approval_timeout_s)
-        except TimeoutError:
-            outcome = ApprovalOutcome("deny")  # no answer counts as no
+        except TimeoutError:  # no answer: stop this request, but ask again next time
+            raise _Stop("budget", reply("budget_no_answer", lang)) from None
         if outcome.choice in ("approve", "always_allow"):
             for each in over:  # one card covers every cap that is reached
                 self._meter.approve_overage(each)

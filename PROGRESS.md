@@ -129,7 +129,7 @@ Still to do in Phase 2:
 - Scenario tests for 2, 3, 6, 8, 9, 11 now that the brain exists.
 
 ## Verification done in this session
-- `uv run pytest -q`: 363 passed (no test calls the real Gemini API; a scripted stand-in model is used).
+- `uv run pytest -q`: 366 passed (no test calls the real Gemini API; a scripted stand-in model is used).
 - `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean; mypy is
   also clean on `jarvis/brain`, `jarvis/scheduler`, `jarvis/orchestrator` and `jarvis/server`.
 - `gen_ts_types.py --check`: the protocol file is current. `npm run typecheck` and `npm run build`: clean.
