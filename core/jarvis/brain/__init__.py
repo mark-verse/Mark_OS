@@ -1,1 +1,1 @@
-"""Brain subsystem (arrives in a later phase; see PROGRESS.md)."""
+"""Brain: the provider-neutral agent loop, the Gemini adapter, the model router and quick commands."""
