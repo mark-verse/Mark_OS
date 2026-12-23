@@ -1,19 +1,60 @@
 # Jarvis configuration (non-secret settings only).
 # Copy to %LOCALAPPDATA%\Jarvis\config.toml and edit.
-# Secrets (Anthropic API key, OAuth tokens) live ONLY in Windows Credential Manager.
+# Secrets (Gemini API key, OAuth tokens) live ONLY in Windows Credential Manager.
 
 assistant_name = "Jarvis"
 
+[brain]
+provider = "gemini"
+quick_commands = true           # time, date, battery, reminders, open a site: no AI needed
+history_turns = 6               # past exchanges sent with each request (0 to 50)
+max_output_tokens = 8192
+request_timeout_s = 60
+
 [models]
-# Verify current model IDs at https://platform.claude.com/docs before changing.
-fast = "claude-haiku-5-5"      # routing, memory extraction, summaries
-default = "claude-sonnet-5-5"  # normal agent loop
-deep = "claude-opus-5-5"       # complex planning, "think hard"
+# Verify model IDs, prices and limits at https://ai.google.dev/gemini-api/docs before changing.
+fast = "gemini-3.5-flash-lite"
+default = "gemini-3.5-flash-lite"   # normal agent loop
+deep = "gemini-helium"              # "think carefully" / "nalla yosichu" requests
+fallbacks = ["gemini-3.1-flash-lite"]  # used when the default model's free requests run out
+fast_thinking = "minimal"           # minimal | low | medium | high | xhigh
+default_thinking = "low"
+deep_thinking = "medium"
+
+# Paid prices in USD per 1M tokens (output includes thinking). Used for the spend estimate.
+[models.prices."gemini-3.5-flash-lite"]
+input = 0.30
+output = 2.50
+cached = 0.03
+
+[models.prices."gemini-3.1-flash-lite"]
+input = 0.25
+output = 1.50
+cached = 0.025
+
+[models.prices."gemini-helium"]
+input = 1.50
+output = 7.50
+cached = 0.075
+
+# Free-tier limits per model: requests per minute and per day.
+# The daily count resets at midnight Pacific time (1:30 PM IST; 12:30 PM IST in US summer time).
+[models.free_limits."gemini-3.5-flash-lite"]
+rpm = 10
+rpd = 500
+
+[models.free_limits."gemini-3.1-flash-lite"]
+rpm = 10
+rpd = 500
+
+[models.free_limits."gemini-helium"]
+rpm = 5
+rpd = 20
 
 [budget]
-# PLACEHOLDER caps: set your own. Warn at warn_ratio, block API calls at 100%.
-daily_usd = 2.0
-monthly_usd = 20.0
+# Paid keys only (estimated spend). Warn at warn_ratio; at 100% JARVIS asks before going on.
+daily_usd = 1.0
+monthly_usd = 10.0              # matches a $10 monthly credit, e.g. Google AI Pro
 warn_ratio = 0.8
 
 [server]
@@ -42,6 +83,6 @@ enabled = false                 # Phase 4
 wake_word = "hey_jarvis"
 wake_sensitivity = 0.5
 stt_model = "small"             # base | small | medium
-language = "en"                 # "hi" or "auto" for Hindi / Hinglish
+language = "en"                 # "ta" for Tamil, "auto" to detect (English, Tamil, Tanglish)
 tts_voice = "en_US-lessac-medium"
 save_debug_audio = false

@@ -16,7 +16,7 @@ from jarvis.storage.migrations import MIGRATIONS
 
 
 def test_config_defaults_and_toml(tmp_path: Path) -> None:
-    assert load_config(tmp_path / "missing.toml").models.default == "claude-sonnet-5-5"
+    assert load_config(tmp_path / "missing.toml").models.default == "gemini-3.5-flash-lite"
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text('[budget]\nmonthly_usd = 15.5\n[models]\nfast = "x"\n', encoding="utf-8")
     cfg = load_config(cfg_file)
