@@ -123,7 +123,7 @@ async def delete(args: DeleteInput) -> ToolResult:
 
 def register_more_file_tools(registry: ToolRegistry) -> None:
     registry.register(ToolSpec("read_file", "Read a text file (truncated).", PathInput, read_file,
-                               RiskTier.READ_ONLY, timeout_s=15))
+                               RiskTier.READ_ONLY, timeout_s=15, private_data="file_content"))
     registry.register(ToolSpec("file_info", "Size and dates of a file or folder.", PathInput, file_info,
                                RiskTier.READ_ONLY, timeout_s=5))
     registry.register(ToolSpec("search_files", "Find files by name, modified date and text content.",

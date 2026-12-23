@@ -45,7 +45,7 @@ async def undo_write_clipboard(inverse: dict[str, Any]) -> str:
 
 def register_clipboard_tools(registry: ToolRegistry) -> None:
     registry.register(ToolSpec("read_clipboard", "Read text from the clipboard.", NoInput, read_clipboard,
-                               RiskTier.READ_ONLY, timeout_s=10))
+                               RiskTier.READ_ONLY, timeout_s=10, private_data="clipboard"))
     registry.register(ToolSpec("write_clipboard", "Put text on the clipboard (undoable).",
                                WriteClipboardInput, write_clipboard, RiskTier.REVERSIBLE, reversible=True,
                                undo_handler=undo_write_clipboard, timeout_s=10))

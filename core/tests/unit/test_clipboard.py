@@ -37,7 +37,7 @@ async def test_clipboard_read_write_undo(tmp_path: Path, monkeypatch: pytest.Mon
     conn = open_database(tmp_path / "t.db")
     ex = ToolExecutor(registry, PolicyEngine(PathGuard([tmp_path])), AuditLog(conn), UndoJournal(conn),
                       approver)
-    read = await ex.execute("read_clipboard", {}, RequestContext())
+    read = await ex.execute("read_clipboard", {}, RequestContext(ai_sharing="none"))
     assert read.status == "ok" and "<untrusted_data>" in read.summary and "original" in read.summary
     wrote = await ex.execute("write_clipboard", {"text": "hello"}, RequestContext())
     assert wrote.status == "ok" and fake.text == "hello"

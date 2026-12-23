@@ -54,7 +54,8 @@ def make_run_command(timeout_s: float = 60.0, output_limit: int = 20_000) -> Too
 
     # Default tier 2; the policy engine lowers allowlisted read-only commands to tier 0.
     return ToolSpec("run_command", "Run a shell command (PowerShell on Windows).", RunCommandInput,
-                    run_command, RiskTier.CONSEQUENTIAL, timeout_s=timeout_s + 5)
+                    run_command, RiskTier.CONSEQUENTIAL, timeout_s=timeout_s + 5,
+                    private_data="command_output")
 
 
 def register_shell_tool(registry: ToolRegistry, timeout_s: float = 60.0, output_limit: int = 20_000) -> None:

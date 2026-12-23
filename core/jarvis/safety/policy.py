@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from jarvis.safety.path_guard import PathGuard
 from jarvis.safety.shell_policy import classify_command
@@ -22,12 +22,17 @@ _EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs",
                         ".reg", ".url", ".appref-ms"}
 _NEVER_ALWAYS_ALLOW = {"send_email", "reply_email", "forward_email", "delete"}
 
+# Who sees tool output: Google's free tier (may be reviewed by people), a paid key, or nobody (stays local).
+AiSharing = Literal["free", "paid", "none"]
+PRIVATE_DATA_KINDS = frozenset({"file_content", "clipboard", "command_output", "email", "screen"})
+
 
 @dataclass(frozen=True)
 class ToolMeta:
     name: str
     risk_tier: RiskTier
     reversible: bool = False
+    private_data: str | None = None  # one of PRIVATE_DATA_KINDS when the output holds private data
 
 
 @dataclass
@@ -37,6 +42,7 @@ class RequestContext:
     user_text: str = ""
     untrusted_context: bool = False  # set once web/email/file content entered the context
     named_destinations: set[str] = field(default_factory=set)
+    ai_sharing: AiSharing = "free"  # fail closed: assume the free tier unless told otherwise
 
     def __post_init__(self) -> None:
         found = _EMAIL.findall(self.user_text) + _URL.findall(self.user_text)
@@ -96,6 +102,12 @@ class PolicyEngine:
                 tier = max(tier, RiskTier.CONSEQUENTIAL)
                 reasons.append("destination appeared after reading untrusted content")
 
+        if tool.private_data and tier < RiskTier.FORBIDDEN:
+            privacy = _privacy_reason(tool.private_data, ctx.ai_sharing)
+            if privacy:
+                tier = max(tier, RiskTier.CONSEQUENTIAL)
+                reasons.append(privacy)
+
         decision = decision_for_tier(tier)
         untrusted_warning = ctx.untrusted_context and decision is Decision.ASK
         allow_always = (
@@ -104,6 +116,15 @@ class PolicyEngine:
             and not ctx.untrusted_context
         )
         return GateResult(decision, tier, reasons, untrusted_warning, allow_always)
+
+
+def _privacy_reason(kind: str, sharing: AiSharing) -> str | None:
+    """Why a card is needed before this private output reaches the AI, or None when it is fine."""
+    if kind == "screen":
+        return None if sharing == "none" else "shares your screen with the AI"
+    if sharing == "free":
+        return f"sends this {kind.replace('_', ' ')} to Google's free Gemini tier, where people may review it"
+    return None
 
 
 def _flatten(value: Any) -> str:

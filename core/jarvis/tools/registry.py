@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from jarvis.safety.policy import ToolMeta
+from jarvis.safety.policy import PRIVATE_DATA_KINDS, ToolMeta
 from jarvis.safety.tiers import RiskTier
 
 
@@ -36,10 +36,11 @@ class ToolSpec:
     undo_handler: UndoFunc | None = None
     timeout_s: float = 30.0
     platforms: frozenset[str] = field(default_factory=lambda: frozenset({"win32", "linux", "darwin"}))
+    private_data: str | None = None  # what private data the output holds (see PRIVATE_DATA_KINDS)
 
     @property
     def meta(self) -> ToolMeta:
-        return ToolMeta(self.name, self.risk_tier, self.reversible)
+        return ToolMeta(self.name, self.risk_tier, self.reversible, self.private_data)
 
     def definition(self) -> dict[str, Any]:
         """Tool definition in the Messages API shape: name, description, input_schema."""
@@ -56,6 +57,8 @@ class ToolRegistry:
             raise ValueError(f"duplicate tool {spec.name}")
         if spec.reversible and spec.undo_handler is None:
             raise ValueError(f"reversible tool {spec.name} needs an undo handler")
+        if spec.private_data is not None and spec.private_data not in PRIVATE_DATA_KINDS:
+            raise ValueError(f"tool {spec.name}: unknown private_data kind {spec.private_data!r}")
         self._tools[spec.name] = spec
         return spec
 
