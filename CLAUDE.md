@@ -12,8 +12,10 @@
   `jarvis.secrets` (keyring, i.e. Windows Credential Manager).
 - Never run destructive tests against real folders. Tests use `tmp_path`, and `conftest.py` sets
   `JARVIS_HOME` to a temp dir and swaps in an in-memory keyring for every test.
-- Verify Anthropic API details (model IDs, tool use, streaming, caching, computer use) against
-  https://platform.claude.com/llms.txt before you implement them. Don't rely on memory.
+- The AI provider is Google Gemini (the google-genai SDK). Verify Gemini API details (model IDs,
+  function calling, thought signatures, limits, prices) against https://ai.google.dev/gemini-api/docs
+  before you implement them. Don't rely on memory. Tests never call the live API: use
+  `tests/fakes.py` (FakeChatModel).
 
 ## Commands
 - Core: `cd core && uv sync && uv run jarvis-core` (serves 127.0.0.1:8765)
@@ -29,8 +31,22 @@
   `%LOCALAPPDATA%\Jarvis\session.json`; otherwise the socket closes with 4401. Tokens never go in URLs.
 - `orchestrator/state.py` implements the spec 5.2 state machine. CANCELLED and ERROR are reachable
   from any state, and both return to IDLE.
-- `orchestrator/session.py` routes client events per connection. Phase 1 plugs the brain into
-  `_handle_user_text`.
+- `orchestrator/session.py` routes client events per connection. A request goes to a quick
+  command first (`brain/quick.py`, no AI), then to the Gemini agent once a key is saved. It also
+  saves the key and key type, sends the usage line, and stores the conversation (secrets masked).
+- `brain/`:
+  - `types.py`: the provider-neutral `ChatModel` protocol, replies and errors.
+  - `gemini.py`: the only module that imports google-genai. It maps every SDK error to a brain error.
+  - `agent.py`: the loop. It runs tools only through `ToolExecutor.execute` and redacts everything
+    it sends to the model. `router.py` picks the model; `usage.py` (UsageMeter) counts free
+    requests, estimates paid cost and applies the budget.
+  - `replies.py` holds every fixed reply in English, Tamil and Tanglish; add new ones in all three.
+    `language.py` detects the language, `prompt.py` builds the system prompt, `schema.py` cleans
+    tool schemas, `services.py` holds what every window shares.
+- The `ai_sharing` rule: `RequestContext.ai_sharing` is the key type (`free` or `paid`; quick
+  commands use `none`). With `free`, tools tagged `private_data` ask before their output can go to
+  Google. This is enforced in `safety/policy.py`, never in prompt text.
+- `scheduler/reminders.py`: due reminders become a notification in every open window.
 - `safety/`:
   - `tiers.py`: RiskTier 0 to 3 and Decision (allow, ask, block).
   - `shell_policy.py`: Tier 3 denylist (cmd, PowerShell, POSIX) first, then the user's exact
