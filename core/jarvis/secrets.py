@@ -7,6 +7,7 @@ from keyring.errors import PasswordDeleteError
 
 SERVICE = "jarvis-assistant"
 ANTHROPIC_API_KEY = "anthropic_api_key"
+GEMINI_API_KEY = "gemini_api_key"
 
 
 def set_secret(name: str, value: str) -> None:
