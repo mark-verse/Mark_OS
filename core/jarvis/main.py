@@ -1,4 +1,4 @@
-"""Entry point: load config, open the database, write the session file, serve on loopback."""
+"""Entry point: load config, write the session file, serve on loopback (the app opens the database)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import uvicorn
 from jarvis.config import JarvisConfig, data_dir, load_config
 from jarvis.logging_setup import get_logger, setup_logging
 from jarvis.server.app import create_app
-from jarvis.storage.db import open_database
 
 
 def write_session_file(directory: Path, config: JarvisConfig, token: str) -> Path:
@@ -31,7 +30,6 @@ def run() -> None:
     setup_logging(home / "logs")
     log = get_logger("jarvis.main")
     config = load_config()
-    open_database(home / "jarvis.db").close()
     token = pysecrets.token_urlsafe(32)
     write_session_file(home, config, token)
     log.info("core_starting", host=config.server.host, port=config.server.port)

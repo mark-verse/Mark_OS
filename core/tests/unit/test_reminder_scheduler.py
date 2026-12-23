@@ -119,3 +119,16 @@ async def test_run_keeps_going_after_an_error(conn: sqlite3.Connection) -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert got == ["call amma"] and status(conn) == "fired"
+
+
+async def test_overlapping_checks_send_a_reminder_once(conn: sqlite3.Connection) -> None:
+    add(conn, "call amma", minutes=-1)
+    got: list[str] = []
+
+    async def slow(title: str, body: str) -> int:
+        got.append(body)
+        await asyncio.sleep(0)  # the other check runs while this one is sending
+        return 1
+
+    s = ReminderScheduler(conn, slow)
+    assert sum(await asyncio.gather(s.fire_due(), s.fire_due())) == 1 and got == ["call amma"]

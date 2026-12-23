@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from jarvis.brain.agent import BUDGET_TOOL
 from jarvis.safety.redact import redact
 from jarvis.server import events as ev
 from jarvis.tools.executor import ApprovalOutcome, ApprovalRequest
@@ -26,6 +27,9 @@ def readback(request: ApprovalRequest) -> str:
     if request.tool == "delete":
         count = len(args.get("paths", []))
         return f"Move {count} item{'s' if count != 1 else ''} to the Recycle Bin. Confirm?"
+    if request.tool == BUDGET_TOOL:
+        when = "today" if args.get("period") == "day" else "this month"
+        return f"Keep using Gemini past your budget for {when}? Confirm?"
     return f"Allow {request.tool.replace('_', ' ')}? Confirm?"
 
 

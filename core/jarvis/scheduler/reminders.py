@@ -36,9 +36,14 @@ class ReminderScheduler:
         self._notify = notify
         self._clock = clock
         self._interval_s = interval_s
+        self._lock = asyncio.Lock()  # a check on connect may overlap the timed one
 
     async def fire_due(self) -> int:
         """Send every pending reminder that is due. Returns how many were delivered and marked fired."""
+        async with self._lock:
+            return await self._fire_due()
+
+    async def _fire_due(self) -> int:
         now = self._clock()
         due: list[tuple[datetime, str, str]] = []
         for row in self._conn.execute("SELECT id, text, due_at FROM reminders WHERE status = 'pending'"):

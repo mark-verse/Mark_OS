@@ -1,29 +1,71 @@
 """FastAPI app: /health plus an authenticated WebSocket at /ws (loopback only).
 
 The first WebSocket message must be an `auth` event carrying the per-launch token within
-AUTH_TIMEOUT_S, otherwise the socket closes with code 4401.
+AUTH_TIMEOUT_S, otherwise the socket closes with code 4401. The app owns the database, the brain's
+shared services and the reminder loop for its whole life.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
+from collections.abc import AsyncIterator
+from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ValidationError
 
 from jarvis import __version__, secrets
-from jarvis.config import JarvisConfig
+from jarvis.brain.services import BrainServices, ModelFactory
+from jarvis.config import JarvisConfig, data_dir
 from jarvis.logging_setup import get_logger
 from jarvis.orchestrator.session import Session
+from jarvis.scheduler.reminders import ReminderScheduler
 from jarvis.server import events as ev
+from jarvis.storage.db import open_database
 
 AUTH_TIMEOUT_S = 5.0
 log = get_logger(__name__)
 
 
-def create_app(config: JarvisConfig, token: str) -> FastAPI:
-    app = FastAPI(title="Jarvis core", version=__version__, docs_url=None, redoc_url=None)
+def create_app(config: JarvisConfig, token: str, *, db_path: Path | None = None,
+               model_factory: ModelFactory | None = None) -> FastAPI:
+    conn = open_database(db_path or data_dir() / "jarvis.db")
+    services = BrainServices.create(config, conn, model_factory)
+    sessions: set[Session] = set()
+
+    async def notify(title: str, body: str) -> int:
+        """Send a notice to every open window. Returns how many got it."""
+        delivered = 0
+        for session in list(sessions):
+            try:
+                await session.notify(title, body)
+                delivered += 1
+            except Exception:  # noqa: BLE001 - a window that is closing must not stop the others
+                log.warning("notify_failed")
+        return delivered
+
+    reminders = ReminderScheduler(conn, notify)
+
+    async def deliver_due_reminders() -> None:
+        try:
+            await reminders.fire_due()
+        except Exception:  # noqa: BLE001 - a reminder problem must not break the connection
+            log.exception("reminder.check_failed")
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        reminder_loop = asyncio.create_task(reminders.run())
+        try:
+            yield
+        finally:
+            reminder_loop.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reminder_loop
+            conn.close()
+
+    app = FastAPI(title="Jarvis core", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -51,11 +93,14 @@ def create_app(config: JarvisConfig, token: str) -> FastAPI:
         await send(ev.AuthOk(payload=ev.AuthOkPayload(
             version=__version__,
             assistant_name=config.assistant_name,
-            has_api_key=secrets.has_secret(secrets.ANTHROPIC_API_KEY),
+            has_api_key=secrets.has_secret(secrets.GEMINI_API_KEY),
+            key_type=services.settings.key_type(),
         )))
-        session = Session(send)
-        await send(ev.StateChanged(payload=ev.StateChangedPayload(state=session.machine.state)))
+        session = Session(send, services)
+        sessions.add(session)
         try:
+            await session.start()
+            await deliver_due_reminders()  # reminders that came due while no window was open
             while True:
                 raw = await websocket.receive_text()
                 try:
@@ -67,5 +112,8 @@ def create_app(config: JarvisConfig, token: str) -> FastAPI:
                 await session.handle(event)
         except WebSocketDisconnect:
             log.info("ws_disconnected")
+        finally:
+            sessions.discard(session)
+            await session.close()
 
     return app

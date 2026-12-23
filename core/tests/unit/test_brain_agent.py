@@ -18,7 +18,6 @@ from jarvis.brain.replies import reply
 from jarvis.brain.types import (
     AuthError,
     BlockedError,
-    BrainError,
     ModelReply,
     RateLimitedError,
     ToolCall,
@@ -59,7 +58,7 @@ HarnessFactory = Callable[..., Harness]
 
 @pytest.fixture
 def harness(tmp_path: Path) -> HarnessFactory:
-    def build(key_type: str, replies: list[ModelReply | BrainError], approve: bool = True,
+    def build(key_type: str, replies: list[ModelReply | Exception], approve: bool = True,
               max_tool_calls: int = 20, history_turns: int = 6, max_request_seconds: int = 300) -> Harness:
         conn = open_database(tmp_path / f"jarvis-{len(list(tmp_path.glob('*.db')))}.db")
         config = JarvisConfig(

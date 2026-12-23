@@ -63,3 +63,10 @@ def test_readback_delete() -> None:
     gate = GateResult(Decision.ASK, RiskTier.CONSEQUENTIAL, [], False, False)
     req = ApprovalRequest("delete", {"paths": ["a", "b"]}, gate, "")
     assert readback(req) == "Move 2 items to the Recycle Bin. Confirm?"
+
+
+def test_readback_budget() -> None:
+    gate = GateResult(Decision.ASK, RiskTier.CONSEQUENTIAL, [], False, False)
+    args = {"period": "day", "spent_usd": 1.02, "cap_usd": 1.0}
+    req = ApprovalRequest("continue_past_budget", args, gate, "")
+    assert readback(req) == "Keep using Gemini past your budget for today? Confirm?"

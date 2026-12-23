@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from jarvis.brain.types import BrainError, ModelReply, ToolCall, ToolResultItem, Usage
+from jarvis.brain.types import ModelReply, ToolCall, ToolResultItem, Usage
 
 DEFAULT_USAGE = Usage(100, 0, 10)
 
@@ -13,7 +13,7 @@ DEFAULT_USAGE = Usage(100, 0, 10)
 class FakeChatModel:
     """A ChatModel that returns (or raises) scripted replies in order and records every request."""
 
-    def __init__(self, replies: list[ModelReply | BrainError]) -> None:
+    def __init__(self, replies: list[ModelReply | Exception]) -> None:
         self.replies = list(replies)
         self.calls: list[dict[str, Any]] = []
         self.block: asyncio.Event | None = None  # when set, complete() waits on it before answering

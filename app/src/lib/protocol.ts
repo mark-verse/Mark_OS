@@ -71,6 +71,7 @@ export interface AuthOkPayload {
   version: string;
   assistant_name: string;
   has_api_key: boolean;
+  key_type?: "free" | "paid";
 }
 
 export interface AuthPayload {
@@ -155,7 +156,8 @@ export interface SettingsUpdate {
 }
 
 export interface SettingsUpdatePayload {
-  anthropic_api_key?: string | null;
+  gemini_api_key?: string | null;
+  key_type?: "free" | "paid" | null;
   changes?: Record<string, unknown>;
 }
 
@@ -241,12 +243,15 @@ export interface UsageUpdated {
 }
 
 export interface UsageUpdatedPayload {
-  today_usd: number;
-  month_usd: number;
-  daily_cap_usd: number;
-  monthly_cap_usd: number;
-  tokens_in_today?: number;
-  tokens_out_today?: number;
+  key_type: "free" | "paid";
+  summary: string;
+  warn?: boolean;
+  requests_today?: number;
+  request_limit?: number | null;
+  today_usd?: number;
+  month_usd?: number;
+  daily_cap_usd?: number;
+  monthly_cap_usd?: number;
 }
 
 export interface UserText {

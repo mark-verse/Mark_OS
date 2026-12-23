@@ -14,6 +14,12 @@ _SECRET_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"ya29\.[A-Za-z0-9_\-]{10,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
 ]
+# Written-out secrets ("password=hunter2", "API_KEY: abc", "github_token = x"): keep the name, mask the value.
+_ASSIGNED_SECRET = re.compile(
+    r"\b([\w.-]*(?:api[_-]?key|token|password|passwd|secret))([\"']?\s*[:=]\s*)"
+    r"(\"[^\"]*\"|'[^']*'|[^\s,;\"']+)",
+    re.I,
+)
 _SENSITIVE_KEYS = re.compile(r"(api[_-]?key|token|password|passwd|secret|authorization)", re.I)
 MASK = "[REDACTED]"
 
@@ -21,7 +27,7 @@ MASK = "[REDACTED]"
 def redact_text(text: str) -> str:
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub(MASK, text)
-    return text
+    return _ASSIGNED_SECRET.sub(lambda m: f"{m.group(1)}{m.group(2)}{MASK}", text)
 
 
 def redact(value: Any) -> Any:

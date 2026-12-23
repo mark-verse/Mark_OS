@@ -85,3 +85,13 @@ def test_state_machine() -> None:
 def test_redaction() -> None:
     out = redact({"api_key": "abc", "msg": "key sk-ant-api03-ABCDEFGHIJ end", "n": 1})
     assert out["api_key"] == MASK and "sk-ant" not in out["msg"] and out["n"] == 1
+
+
+def test_redaction_masks_written_out_secrets() -> None:
+    from jarvis.safety.redact import redact_text
+
+    assert redact_text("my password=hunter2 ok") == f"my password={MASK} ok"
+    assert redact_text('API_KEY: "abc123xyz"') == f"API_KEY: {MASK}"
+    assert redact_text("set token = t0k3n, then go") == f"set token = {MASK}, then go"
+    assert redact_text('{"github_token": "ghx"}') == f'{{"github_token": {MASK}}}'
+    assert redact_text("the token count was high") == "the token count was high"

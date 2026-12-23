@@ -100,8 +100,12 @@ class MemoryDelete(_Event):
     payload: MemoryDeletePayload
 
 
+KeyTypeName = Literal["free", "paid"]  # free tier, or paid / credits (billed per token)
+
+
 class SettingsUpdatePayload(BaseModel):
-    anthropic_api_key: str | None = None  # stored in the OS keychain, never echoed back
+    gemini_api_key: str | None = None  # stored in the OS keychain, never echoed back
+    key_type: KeyTypeName | None = None
     changes: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -122,6 +126,7 @@ class AuthOkPayload(BaseModel):
     version: str
     assistant_name: str
     has_api_key: bool
+    key_type: KeyTypeName = "free"
 
 
 class AuthOk(_Event):
@@ -242,12 +247,15 @@ class Notification(_Event):
 
 
 class UsageUpdatedPayload(BaseModel):
-    today_usd: float
-    month_usd: float
-    daily_cap_usd: float
-    monthly_cap_usd: float
-    tokens_in_today: int = 0
-    tokens_out_today: int = 0
+    key_type: KeyTypeName
+    summary: str  # one line for the UI, e.g. "Gemini free: 480 of 500 requests left today, resets 1:30 PM"
+    warn: bool = False
+    requests_today: int = 0
+    request_limit: int | None = None
+    today_usd: float = 0.0
+    month_usd: float = 0.0
+    daily_cap_usd: float = 0.0
+    monthly_cap_usd: float = 0.0
 
 
 class UsageUpdated(_Event):
