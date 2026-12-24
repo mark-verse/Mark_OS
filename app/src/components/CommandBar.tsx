@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useJarvis } from "../state/store";
 import { core } from "../lib/ws";
 
-export function CommandBar() {
+export function CommandBar({ onSent }: { onSent?: () => void }) {
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const addUserMessage = useJarvis((s) => s.addUserMessage);
@@ -18,6 +18,7 @@ export function CommandBar() {
         addUserMessage(text);
         core.send({ type: "user_text", payload: { text, voice_mode: false } });
         setText("");
+        onSent?.();
       }}
     >
       <input

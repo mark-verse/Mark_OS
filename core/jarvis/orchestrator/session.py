@@ -59,11 +59,12 @@ class Session:
         self.machine = StateMachine(on_change=self._queue_state)
         safety = services.config.safety
         self.approvals = ApprovalBroker(send, timeout_s=safety.approval_timeout_s)
+        self._permissions = PermissionStore(services.conn)
         self._executor = ToolExecutor(
             services.registry,
             PolicyEngine(PathGuard(services.config.resolved_allowed_roots()), safety.allowlisted_commands),
             AuditLog(services.conn), UndoJournal(services.conn), self._approve,
-            approval_timeout_s=safety.approval_timeout_s, permissions=PermissionStore(services.conn))
+            approval_timeout_s=safety.approval_timeout_s, permissions=self._permissions)
         self._agent: Agent | None = None
         self._model: ChatModel | None = None
         self._retired: list[ChatModel] = []  # replaced model clients, closed once no turn uses them
@@ -122,6 +123,17 @@ class Session:
             self._turn = asyncio.create_task(self._handle_user_text(event))
         elif isinstance(event, ev.Undo):
             await self._handle_undo(event.payload)
+        elif isinstance(event, ev.ActivityQuery):
+            q = event.payload
+            since = q.since.isoformat() if q.since else None
+            entries = self._executor.audit.query(q.tool, q.tier, since, q.limit)
+            await self._send(ev.ActivityList(payload=ev.ActivityListPayload(
+                entries=[ev.ActivityEntry.model_validate(entry) for entry in entries])))
+        elif isinstance(event, ev.PermissionsQuery):
+            await self._send_rules()
+        elif isinstance(event, ev.PermissionRevoke):
+            self._permissions.revoke(event.payload.rule_id)
+            await self._send_rules()
         else:
             await self._send(ev.Error(payload=ev.ErrorPayload(
                 message=f"'{getattr(event, 'type', '?')}' is not available yet in this build.",
@@ -162,8 +174,15 @@ class Session:
             report = await self._executor.undo_request()
         level: Literal["info", "success", "warning"] = (
             "warning" if report.failed else "info" if report.nothing else "success")
+        message = undo_reply(report, "en")
+        await self._send(ev.UndoDone(payload=ev.UndoDonePayload(
+            tool_call_id=payload.tool_call_id, undone=report.undone, failed=report.failed, message=message)))
         await self._send(ev.Notification(payload=ev.NotificationPayload(
-            title="Undo", body=undo_reply(report, "en"), level=level)))
+            title="Undo", body=message, level=level)))
+
+    async def _send_rules(self) -> None:
+        rules = [ev.PermissionRule.model_validate(rule) for rule in self._permissions.rules()]
+        await self._send(ev.PermissionsList(payload=ev.PermissionsListPayload(rules=rules)))
 
     async def _handle_settings(self, event: ev.SettingsUpdate) -> None:
         payload = event.payload

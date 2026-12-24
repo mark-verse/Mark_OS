@@ -66,3 +66,18 @@ async def test_never_remembered_for_email_or_untrusted(tmp_path: Path) -> None:
     await ex.execute("run_command", {"command": "npm run build"}, untrusted)
     await ex.execute("run_command", {"command": "npm run build"}, untrusted)
     assert len(asked) == 4
+
+
+def test_rules_show_a_summary_and_revoke_removes_one(tmp_path: Path) -> None:
+    store = PermissionStore(open_database(tmp_path / "p.db"))
+    secret = "AIzaSy" + "x" * 33
+    store.allow("run_command", {"command": f"deploy --key {secret}"})
+    store.allow("open_app", {"app": "VS Code", "path": "C:/Users/me/Documents/site"})
+    rules = store.rules()
+    assert [r["tool"] for r in rules] == ["open_app", "run_command"]  # newest first
+    assert rules[1]["summary"].startswith("deploy --key") and secret not in rules[1]["summary"]
+    assert "VS Code" in rules[0]["summary"] and rules[0]["created_at"]
+    assert store.revoke(rules[1]["id"]) and not store.revoke("no-such-rule")
+    assert [r["tool"] for r in store.rules()] == ["open_app"]
+    assert not store.is_allowed("run_command", {"command": f"deploy --key {secret}"})
+    assert store.is_allowed("open_app", {"app": "VS Code", "path": "C:/Users/me/Documents/site"})

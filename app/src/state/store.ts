@@ -1,5 +1,13 @@
 import { create } from "zustand";
-import type { ApprovalRequestedPayload, AssistantState, PlanStep, ServerEvent, ToolFinishedPayload } from "../lib/protocol";
+import type {
+  ActivityEntry,
+  ApprovalRequestedPayload,
+  AssistantState,
+  PermissionRule,
+  PlanStep,
+  ServerEvent,
+  ToolFinishedPayload,
+} from "../lib/protocol";
 
 export type KeyType = "free" | "paid";
 
@@ -46,6 +54,9 @@ interface JarvisStore {
   feed: FeedItem[];
   notice: string | null;
   approvals: ApprovalRequestedPayload[];
+  activity: ActivityEntry[];
+  rules: PermissionRule[];
+  undoneIds: string[]; // activity entries undone in this window (until the next activity list arrives)
   resolveApproval: (requestId: string) => void;
   markUndoSent: (toolId: string) => void;
   setConnection: (c: JarvisStore["connection"]) => void;
@@ -67,6 +78,9 @@ export const useJarvis = create<JarvisStore>((set) => ({
   feed: [],
   notice: null,
   approvals: [],
+  activity: [],
+  rules: [],
+  undoneIds: [],
   resolveApproval: (requestId) =>
     set((s) => ({ approvals: s.approvals.filter((a) => a.request_id !== requestId) })),
   markUndoSent: (toolId) =>
@@ -151,6 +165,21 @@ export const useJarvis = create<JarvisStore>((set) => ({
           }
           return {
             feed: [...s.feed, { kind: "message", id: event.payload.turn_id, role: "assistant", text: event.payload.text }],
+          };
+        }
+        case "activity_list":
+          return { activity: event.payload.entries, undoneIds: [] };
+        case "permissions_list":
+          return { rules: event.payload.rules };
+        case "undo_done": {
+          const id = event.payload.tool_call_id;
+          if (!id) return {};
+          const result: ToolActivity["undo"] = event.payload.failed.length > 0 ? "failed" : "done";
+          return {
+            feed: s.feed.map((item) =>
+              item.kind === "tool" && item.auditId === id ? { ...item, undo: result } : item,
+            ),
+            undoneIds: event.payload.failed.length > 0 ? s.undoneIds : [...s.undoneIds, id],
           };
         }
         case "notification":

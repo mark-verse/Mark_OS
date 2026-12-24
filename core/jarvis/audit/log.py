@@ -45,6 +45,32 @@ class AuditLog:
         )
         self.conn.commit()
 
+    def query(self, tool: str | None = None, tier: int | None = None, since: str | None = None,
+              limit: int = 100) -> list[dict[str, Any]]:
+        """The activity log the window shows, newest first. `since` is an ISO time (any offset); an entry
+        is `undoable` while its undo journal entry has not been used."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if tool:
+            clauses.append("t.tool = ?")
+            params.append(tool)
+        if tier is not None:
+            clauses.append("t.risk_tier = ?")
+            params.append(tier)
+        if since:
+            clauses.append("t.started_at >= ?")
+            params.append(datetime.fromisoformat(since).astimezone(UTC).isoformat(timespec="microseconds"))
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            "SELECT t.id, t.tool, t.args_json, t.risk_tier, t.decision, t.status, t.result_summary, t.error, "
+            "t.started_at, EXISTS(SELECT 1 FROM undo_journal u WHERE u.tool_call_id = t.id "
+            f"AND u.undone_at IS NULL) AS undoable FROM tool_calls t{where} "
+            "ORDER BY t.started_at DESC, t.rowid DESC LIMIT ?", (*params, max(1, min(limit, 500))))
+        return [{"id": r["id"], "tool": r["tool"], "args": json.loads(r["args_json"]),
+                 "risk_tier": r["risk_tier"], "decision": r["decision"], "status": r["status"],
+                 "summary": r["result_summary"] or r["error"] or "", "started_at": r["started_at"] or "",
+                 "undoable": bool(r["undoable"])} for r in rows]
+
     def recent(self, limit: int = 50, tool: str | None = None) -> list[dict[str, Any]]:
         sql = "SELECT * FROM tool_calls"
         params: tuple[Any, ...] = ()

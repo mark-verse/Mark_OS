@@ -1,8 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { ActivityLog } from "./components/ActivityLog";
 import { ApiKeyForm } from "./components/ApiKeyForm";
 import { CommandBar } from "./components/CommandBar";
 import { ConfirmCard } from "./components/ConfirmCard";
 import { PlanChecklist } from "./components/PlanChecklist";
+import { SettingsPanel } from "./components/SettingsPanel";
 import { StatusOrb } from "./components/StatusOrb";
 import { ToolCard } from "./components/ToolCard";
 import { core } from "./lib/ws";
@@ -22,9 +24,22 @@ function FeedEntry({ item }: { item: FeedItem }) {
   );
 }
 
+type Tab = "chat" | "activity" | "settings";
+const TABS: { value: Tab; label: string }[] = [
+  { value: "chat", label: "Chat" },
+  { value: "activity", label: "Activity" },
+  { value: "settings", label: "Settings" },
+];
+
 export default function App() {
-  const { connection, assistantState, usageSummary, usageWarn, feed, notice, approvals, apply, setConnection } =
+  const { connection, assistantState, usageSummary, usageWarn, feed, notice, approvals, hasApiKey, apply, setConnection } =
     useJarvis();
+  const [tab, setTab] = useState<Tab>("chat");
+
+  // A confirmation card always comes to the front, whichever tab is open.
+  useEffect(() => {
+    if (approvals.length > 0) setTab("chat");
+  }, [approvals.length]);
 
   useEffect(() => {
     const offEvent = core.onEvent(apply);
@@ -48,7 +63,23 @@ export default function App() {
   return (
     <main className="mx-auto flex h-screen max-w-3xl flex-col gap-4 p-6">
       <header className="flex items-start justify-between">
-        <h1 className="text-lg font-semibold tracking-wide text-cyan-300">JARVIS</h1>
+        <div className="flex items-center gap-5">
+          <h1 className="text-lg font-semibold tracking-wide text-cyan-300">JARVIS</h1>
+          <nav className="flex gap-1" aria-label="Views">
+            {TABS.map((t) => (
+              <button
+                key={t.value}
+                onClick={() => setTab(t.value)}
+                aria-current={tab === t.value ? "page" : undefined}
+                className={`rounded-md px-2.5 py-1 text-xs ${
+                  tab === t.value ? "bg-cyan-500/15 text-cyan-200" : "text-neutral-400 hover:text-cyan-300"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        </div>
         <div className="flex flex-col items-end gap-1">
           <div className="flex items-center gap-4">
             {isBusy(assistantState) && (
@@ -75,19 +106,25 @@ export default function App() {
         </div>
       </header>
 
-      {connection === "connected" && <ApiKeyForm />}
       {notice && <p className="text-sm text-neutral-400">{notice}</p>}
 
-      <section className="flex-1 space-y-3 overflow-y-auto" aria-live="polite">
-        {feed.map((item) => (
-          <FeedEntry key={`${item.kind}-${item.id}`} item={item} />
-        ))}
-        {approvals.map((a) => (
-          <ConfirmCard key={a.request_id} request={a} />
-        ))}
-      </section>
+      {tab === "chat" && (
+        <>
+          {connection === "connected" && !hasApiKey && <ApiKeyForm />}
+          <section className="flex-1 space-y-3 overflow-y-auto" aria-live="polite">
+            {feed.map((item) => (
+              <FeedEntry key={`${item.kind}-${item.id}`} item={item} />
+            ))}
+            {approvals.map((a) => (
+              <ConfirmCard key={a.request_id} request={a} />
+            ))}
+          </section>
+        </>
+      )}
+      {tab === "activity" && <ActivityLog />}
+      {tab === "settings" && <SettingsPanel />}
 
-      <CommandBar />
+      <CommandBar onSent={() => setTab("chat")} />
     </main>
   );
 }

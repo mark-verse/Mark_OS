@@ -331,3 +331,49 @@ def test_undo_that_quick_command(client: TestClient) -> None:
         _send(ws, "user_text", {"text": "undo that"})
         done = [e for e in collect_until_idle(ws) if e["type"] == "assistant_done"][0]
         assert done["payload"]["text"].startswith("Done, I undid that")
+
+
+def test_activity_query_round_trip(tmp_path: Path) -> None:
+    with TestClient(make_app(tmp_path)) as client, client.websocket_connect("/ws") as ws:
+        _auth(ws)
+        ws.receive_text()
+        _send(ws, "user_text", {"text": "remind me in 10 minutes to stretch"})
+        collect_until_idle(ws)
+        _send(ws, "activity_query", {"limit": 10})
+        listing = collect_until(ws, lambda e: e["type"] == "activity_list")[-1]["payload"]
+        entry = listing["entries"][0]
+        assert (entry["tool"], entry["status"], entry["undoable"]) == ("create_reminder", "ok", True)
+        _send(ws, "activity_query", {"tool": "move"})
+        assert collect_until(ws, lambda e: e["type"] == "activity_list")[-1]["payload"]["entries"] == []
+
+
+def test_permission_revoke_round_trip(tmp_path: Path) -> None:
+    from jarvis.safety.permissions import PermissionStore
+
+    PermissionStore(open_database(tmp_path / "j.db")).allow("run_command", {"command": "npm test"})
+    with TestClient(make_app(tmp_path)) as client, client.websocket_connect("/ws") as ws:
+        _auth(ws)
+        ws.receive_text()
+        _send(ws, "permissions_query", {})
+        rules = collect_until(ws, lambda e: e["type"] == "permissions_list")[-1]["payload"]["rules"]
+        assert [(r["tool"], r["summary"]) for r in rules] == [("run_command", "npm test")]
+        _send(ws, "permission_revoke", {"rule_id": rules[0]["id"]})
+        after = collect_until(ws, lambda e: e["type"] == "permissions_list")[-1]["payload"]["rules"]
+        assert after == []
+
+
+def test_undo_event_sends_undo_done(tmp_path: Path) -> None:
+    with TestClient(make_app(tmp_path)) as client, client.websocket_connect("/ws") as ws:
+        _auth(ws)
+        ws.receive_text()
+        _send(ws, "user_text", {"text": "remind me in 10 minutes to stretch"})
+        collect_until_idle(ws)
+        _send(ws, "activity_query", {})
+        call_id = collect_until(ws, lambda e: e["type"] == "activity_list")[-1]["payload"]["entries"][0]["id"]
+        _send(ws, "undo", {"tool_call_id": call_id})
+        done = collect_until(ws, lambda e: e["type"] == "undo_done")[-1]["payload"]
+        assert done["tool_call_id"] == call_id and done["failed"] == []
+        assert done["undone"] == ["Reminder cancelled."] and "Reminder cancelled." in done["message"]
+        _send(ws, "undo", {"tool_call_id": call_id})
+        again = collect_until(ws, lambda e: e["type"] == "undo_done")[-1]["payload"]
+        assert again["undone"] == [] and again["message"] == "There's nothing to undo."

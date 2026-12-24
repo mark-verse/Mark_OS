@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
 
 from jarvis.orchestrator.state import AssistantState
 
@@ -114,9 +114,35 @@ class SettingsUpdate(_Event):
     payload: SettingsUpdatePayload
 
 
+class ActivityQueryPayload(BaseModel):
+    tool: str | None = None
+    tier: int | None = Field(default=None, ge=0, le=3)
+    since: AwareDatetime | None = None  # entries that started at or after this time
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class ActivityQuery(_Event):
+    type: Literal["activity_query"] = "activity_query"
+    payload: ActivityQueryPayload = Field(default_factory=ActivityQueryPayload)
+
+
+class PermissionsQuery(_Event):
+    type: Literal["permissions_query"] = "permissions_query"
+    payload: EmptyPayload = Field(default_factory=EmptyPayload)
+
+
+class PermissionRevokePayload(BaseModel):
+    rule_id: str
+
+
+class PermissionRevoke(_Event):
+    type: Literal["permission_revoke"] = "permission_revoke"
+    payload: PermissionRevokePayload
+
+
 ClientEvent = Annotated[
     Auth | UserText | StartListening | StopListening | Cancel | ApprovalResponse | Undo
-    | MemoryEdit | MemoryDelete | SettingsUpdate,
+    | MemoryEdit | MemoryDelete | SettingsUpdate | ActivityQuery | PermissionsQuery | PermissionRevoke,
     Field(discriminator="type"),
 ]
 
@@ -276,10 +302,59 @@ class Error(_Event):
     payload: ErrorPayload
 
 
+class ActivityEntry(BaseModel):
+    id: str  # the tool call id; send it in `undo` to reverse this action
+    tool: str
+    args: dict[str, Any]  # as stored: secrets already masked
+    risk_tier: int
+    decision: str
+    status: str
+    summary: str
+    started_at: str
+    undoable: bool
+
+
+class ActivityListPayload(BaseModel):
+    entries: list[ActivityEntry]
+
+
+class ActivityList(_Event):
+    type: Literal["activity_list"] = "activity_list"
+    payload: ActivityListPayload
+
+
+class PermissionRule(BaseModel):
+    id: str
+    tool: str
+    summary: str
+    created_at: str
+
+
+class PermissionsListPayload(BaseModel):
+    rules: list[PermissionRule]
+
+
+class PermissionsList(_Event):
+    type: Literal["permissions_list"] = "permissions_list"
+    payload: PermissionsListPayload
+
+
+class UndoDonePayload(BaseModel):
+    tool_call_id: str | None = None  # the action asked for; None: the whole last request
+    undone: list[str]
+    failed: list[str]
+    message: str
+
+
+class UndoDone(_Event):
+    type: Literal["undo_done"] = "undo_done"
+    payload: UndoDonePayload
+
+
 ServerEvent = Annotated[
     AuthOk | StateChanged | TranscriptPartial | TranscriptFinal | AssistantDelta | AssistantDone
     | PlanUpdated | ToolStarted | ToolFinished | ApprovalRequested | Notification | UsageUpdated
-    | Error,
+    | Error | ActivityList | PermissionsList | UndoDone,
     Field(discriminator="type"),
 ]
 
