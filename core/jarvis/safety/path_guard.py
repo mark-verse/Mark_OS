@@ -63,6 +63,14 @@ class PathGuard:
             return PathVerdict(False, None, resolved, "outside your allowed folders")
         return PathVerdict(True, None, resolved, "inside allowed folders")
 
+    def is_root(self, raw: str | Path) -> bool:
+        """True when the path is one of the allowed folders itself (not something inside it)."""
+        text = str(raw)
+        if not text or "\x00" in text or not Path(text).expanduser().is_absolute():
+            return False
+        resolved = _norm(Path(os.path.realpath(Path(text).expanduser())))
+        return any(resolved == _norm(root) for root in self.allowed_roots)
+
     @staticmethod
     def is_sensitive(path: Path) -> bool:
         parts = [p.lower() for p in path.parts]

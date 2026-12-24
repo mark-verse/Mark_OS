@@ -228,6 +228,7 @@ class ApprovalRequestedPayload(BaseModel):
     allow_always_option: bool
     timeout_s: int
     readback: str
+    preview: str | None = None  # e.g. a unified diff of an edit, or the files a delete removes
 
 
 class ApprovalRequested(_Event):

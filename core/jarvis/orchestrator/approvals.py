@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from jarvis.brain.agent import BUDGET_TOOL
-from jarvis.safety.redact import redact
+from jarvis.safety.redact import redact, redact_text
 from jarvis.server import events as ev
 from jarvis.tools.executor import ApprovalOutcome, ApprovalRequest
 
@@ -54,6 +54,7 @@ class ApprovalBroker:
             risk_tier=int(request.gate.tier), untrusted_warning=request.gate.untrusted_warning,
             allow_always_option=request.gate.allow_always_option, timeout_s=self.timeout_s,
             readback=readback(request),
+            preview=redact_text(request.preview) if request.preview else None,
         )))
         try:
             return await future

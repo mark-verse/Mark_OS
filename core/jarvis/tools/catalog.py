@@ -9,6 +9,7 @@ from jarvis.tools.apps import register_app_tools
 from jarvis.tools.clipboard import register_clipboard_tools
 from jarvis.tools.files import register_file_tools
 from jarvis.tools.files_more import register_more_file_tools
+from jarvis.tools.files_write import register_write_tools
 from jarvis.tools.registry import ToolRegistry
 from jarvis.tools.reminders import register_reminder_tools
 from jarvis.tools.shell import register_shell_tool
@@ -20,6 +21,7 @@ def build_registry(config: JarvisConfig, conn: sqlite3.Connection) -> ToolRegist
     registry = ToolRegistry()
     register_file_tools(registry)
     register_more_file_tools(registry)
+    register_write_tools(registry)
     register_app_tools(registry)
     register_clipboard_tools(registry)
     register_system_tools(registry)

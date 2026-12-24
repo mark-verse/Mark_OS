@@ -27,6 +27,7 @@ class ApprovalRequest:
     args: dict[str, Any]
     gate: GateResult
     reason: str
+    preview: str | None = None  # e.g. the diff of an edit, or the files a delete would remove
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,8 @@ class ToolExecutor:
             return await self._run(spec, args, call_id, ctx)
 
         if gate.decision is Decision.ASK:
-            outcome = await self._ask(ApprovalRequest(name, args, gate, reason))
+            preview = await self._preview(spec, args)
+            outcome = await self._ask(ApprovalRequest(name, args, gate, reason, preview))
             if outcome.choice == "deny":
                 self.audit.set_decision(call_id, "denied", "user")
                 self.audit.finish(call_id, "denied", "User denied the action.")
@@ -115,6 +117,18 @@ class ToolExecutor:
             return ExecutionResult("blocked", summary, call_id)
         self.audit.set_decision(call_id, "approved", "user_edit")
         return await self._run(spec, args, call_id, ctx)
+
+    async def _preview(self, spec: ToolSpec, args: dict[str, Any]) -> str | None:
+        """The card's preview. A preview that fails or is slow is left out; the card still shows."""
+        if spec.preview is None:
+            return None
+        try:
+            return await asyncio.wait_for(spec.preview(spec.input_model.model_validate(args)),
+                                          timeout=_PREVIEW_TIMEOUT_S)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return None
 
     async def _ask(self, request: ApprovalRequest) -> ApprovalOutcome:
         try:
@@ -199,6 +213,7 @@ class ToolExecutor:
 
 
 _INVERSE_PATH_KEYS = ("from", "to", "path")
+_PREVIEW_TIMEOUT_S = 5.0
 
 
 def _label(inverse: dict[str, Any]) -> str:

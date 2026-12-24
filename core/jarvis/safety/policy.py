@@ -22,6 +22,8 @@ _EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs",
                         ".wsf", ".wsh", ".hta", ".msi", ".msp", ".scr", ".lnk", ".pif", ".cpl", ".jar",
                         ".reg", ".url", ".appref-ms"}
 _NEVER_ALWAYS_ALLOW = {"send_email", "reply_email", "forward_email", "delete"}
+# Tools that take a path away from where it is (the argument keys that name what is taken).
+_ROOT_PROTECTED: dict[str, tuple[str, ...]] = {"move": ("source",), "rename": ("path",), "delete": ("paths",)}
 
 # Who sees tool output: Google's free tier (may be reviewed by people), a paid key, or nobody (stays local).
 AiSharing = Literal["free", "paid", "none"]
@@ -81,6 +83,14 @@ class PolicyEngine:
                 if not pv.allowed:  # sensitive, system, or outside the allowed roots
                     tier = RiskTier.FORBIDDEN
                     reasons.append(f"{key}: {pv.reason}")
+
+        for key in _ROOT_PROTECTED.get(tool.name, ()):  # moving an allowed folder away breaks the setup
+            value = args.get(key)
+            items = value if isinstance(value, list) else [value]
+            if any(self.path_guard.is_root(str(item)) for item in items if item is not None):
+                tier = RiskTier.FORBIDDEN
+                reasons.append(f"{key}: one of your allowed folders cannot itself be moved, renamed or "
+                               "deleted")
 
         if tool.name == "open_file" and tier < RiskTier.CONSEQUENTIAL:
             suffix = "." + str(args.get("path", "")).rsplit(".", 1)[-1].lower() if "." in str(

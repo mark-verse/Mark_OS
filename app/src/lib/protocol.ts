@@ -16,6 +16,7 @@ export interface ApprovalRequestedPayload {
   allow_always_option: boolean;
   timeout_s: number;
   readback: string;
+  preview?: string | null;
 }
 
 export interface ApprovalResponse {

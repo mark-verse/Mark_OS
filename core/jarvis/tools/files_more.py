@@ -112,6 +112,35 @@ async def undo_create_folder(inverse: dict[str, Any]) -> str:
     return f"Removed the empty folder {target}"
 
 
+_PREVIEW_ITEMS = 30
+_COUNT_LIMIT = 10_000
+
+
+def _describe(path: Path) -> str:
+    """One card line: the path, plus how much a folder holds (counted up to a limit)."""
+    if not path.exists():
+        return f"- {path} (not found)"
+    if not path.is_dir():
+        return f"- {path}"
+    count = 0
+    for _ in path.rglob("*"):
+        count += 1
+        if count >= _COUNT_LIMIT:
+            return f"- {path} (folder with {_COUNT_LIMIT:,}+ items)"
+    return f"- {path} (folder with {count} {'item' if count == 1 else 'items'})"
+
+
+async def preview_delete(args: DeleteInput) -> str | None:
+    def _lines() -> list[str]:
+        lines = [f"These go to the Recycle Bin ({len(args.paths)}):"]
+        lines += [_describe(Path(p)) for p in args.paths[:_PREVIEW_ITEMS]]
+        if len(args.paths) > _PREVIEW_ITEMS:
+            lines.append(f"... and {len(args.paths) - _PREVIEW_ITEMS} more")
+        return lines
+
+    return "\n".join(await asyncio.to_thread(_lines))
+
+
 async def delete(args: DeleteInput) -> ToolResult:
     missing = [p for p in args.paths if not os.path.exists(p)]
     if missing:
@@ -132,4 +161,4 @@ def register_more_file_tools(registry: ToolRegistry) -> None:
                                RiskTier.REVERSIBLE, reversible=True, undo_handler=undo_create_folder,
                                timeout_s=10))
     registry.register(ToolSpec("delete", "Move files to the Recycle Bin (needs approval).", DeleteInput,
-                               delete, RiskTier.CONSEQUENTIAL, timeout_s=60))
+                               delete, RiskTier.CONSEQUENTIAL, timeout_s=60, preview=preview_delete))

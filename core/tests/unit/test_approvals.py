@@ -70,3 +70,23 @@ def test_readback_budget() -> None:
     args = {"period": "day", "spent_usd": 1.02, "cap_usd": 1.0}
     req = ApprovalRequest("continue_past_budget", args, gate, "")
     assert readback(req) == "Keep using Gemini past your budget for today? Confirm?"
+
+
+async def test_broker_sends_preview() -> None:
+    sent: list[BaseModel] = []
+
+    async def send(event: BaseModel) -> None:
+        sent.append(event)
+
+    gate = GateResult(Decision.ASK, RiskTier.CONSEQUENTIAL, ["edit_file is tier 2 by default"], False, True)
+    diff = "--- notes.txt (now)\n+++ notes.txt (after)\n-old line\n+new line password=hunter2"
+    broker = ApprovalBroker(send, timeout_s=60)
+    request = ApprovalRequest("edit_file", {"path": "C:/n.txt"}, gate, "", diff)
+    task = asyncio.create_task(broker.request(request))
+    await asyncio.sleep(0)
+    card = sent[0]
+    assert isinstance(card, ev.ApprovalRequested)
+    preview = card.payload.preview or ""
+    assert "-old line" in preview and "+new line" in preview and "hunter2" not in preview
+    broker.cancel_all()
+    assert (await task).choice == "deny"

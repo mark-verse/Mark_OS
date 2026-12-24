@@ -23,6 +23,7 @@ class ToolResult:
 
 ToolFunc = Callable[[Any], Awaitable[ToolResult]]
 UndoFunc = Callable[[dict[str, Any]], Awaitable[str]]
+PreviewFunc = Callable[[Any], Awaitable[str | None]]  # what the approval card shows (e.g. a diff)
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class ToolSpec:
     timeout_s: float = 30.0
     platforms: frozenset[str] = field(default_factory=lambda: frozenset({"win32", "linux", "darwin"}))
     private_data: str | None = None  # what private data the output holds (see PRIVATE_DATA_KINDS)
+    preview: PreviewFunc | None = None  # runs before an approval card; never changes anything
 
     @property
     def meta(self) -> ToolMeta:
