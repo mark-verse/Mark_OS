@@ -66,7 +66,7 @@ class ToolExecutor:
         if spec is None:
             return ExecutionResult("error", f"unknown tool '{name}'")
         try:
-            args = spec.input_model.model_validate(raw_args).model_dump()
+            args = spec.input_model.model_validate(raw_args).model_dump(mode="json")
         except ValidationError as exc:
             return ExecutionResult("error", f"invalid arguments: {exc.errors()[0]['msg']}")
 
@@ -105,7 +105,7 @@ class ToolExecutor:
     async def _rerun_edited(self, spec: ToolSpec, edited: dict[str, Any], ctx: RequestContext,
                             reason: str) -> ExecutionResult:
         try:
-            args = spec.input_model.model_validate(edited).model_dump()
+            args = spec.input_model.model_validate(edited).model_dump(mode="json")
         except ValidationError as exc:
             return ExecutionResult("error", f"invalid edited arguments: {exc.errors()[0]['msg']}")
         gate = self.policy.evaluate(spec.meta, args, ctx)

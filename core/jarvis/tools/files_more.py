@@ -9,20 +9,20 @@ import asyncio
 import fnmatch
 import os
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from send2trash import send2trash
 
 from jarvis.safety.tiers import RiskTier
 from jarvis.tools.registry import ToolRegistry, ToolResult, ToolSpec
+from jarvis.tools.textract import PDF_SUFFIX, TRUNCATED, decode_text, extract_text
 
 MAX_READ_BYTES = 200_000
 MAX_CONTENT_SCAN_BYTES = 2_000_000
-TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".py", ".js", ".ts", ".html", ".xml", ".log", ".toml",
-                 ".yaml", ".yml", ".ini", ".cfg"}
+SEARCH_BUDGET_S = 45.0  # stop looking inside files after this, so the 60-second tool timeout never hits
 
 
 class PathInput(BaseModel):
@@ -33,8 +33,19 @@ class SearchInput(BaseModel):
     path: str = Field(description="Absolute folder to search (recursively)")
     name_pattern: str = Field("*", description="Glob for file names, e.g. '*lease*.pdf'")
     modified_within_days: int | None = Field(None, ge=1, le=3650)
-    content_contains: str | None = Field(None, description="Case-insensitive text to find in text files")
+    modified_after: date | None = Field(None, description="Only files modified on or after this day "
+                                        "(YYYY-MM-DD, local time)")
+    modified_before: date | None = Field(None, description="Only files modified on or before this day "
+                                         "(YYYY-MM-DD, local time)")
+    content_contains: str | None = Field(None, description="Case-insensitive text to find inside text "
+                                         "files and PDFs")
     max_results: int = Field(50, ge=1, le=500)
+
+    @model_validator(mode="after")
+    def _ordered_days(self) -> SearchInput:
+        if self.modified_after and self.modified_before and self.modified_after > self.modified_before:
+            raise ValueError("modified_after is later than modified_before")
+        return self
 
 
 class DeleteInput(BaseModel):
@@ -48,10 +59,21 @@ class DeleteInput(BaseModel):
 
 async def read_file(args: PathInput) -> ToolResult:
     def _read() -> str:
-        with open(args.path, "rb") as handle:
+        path = Path(args.path)
+        if path.suffix.lower() == PDF_SUFFIX:
+            pdf = extract_text(path, MAX_READ_BYTES)
+            if pdf is None:
+                raise ValueError(f"I couldn't read {path.name}: it may be password-protected, damaged or "
+                                 "over 20 MB")
+            if not pdf.replace(TRUNCATED, "").strip():
+                raise ValueError(f"{path.name} has no selectable text (it may be a scanned image)")
+            return pdf
+        with open(path, "rb") as handle:
             raw = handle.read(MAX_READ_BYTES + 1)
-        text = raw[:MAX_READ_BYTES].decode("utf-8", errors="replace")
-        return text + ("\n[truncated]" if len(raw) > MAX_READ_BYTES else "")
+        text = decode_text(raw[:MAX_READ_BYTES])
+        if text is None:
+            raise ValueError(f"{path.name} looks like a binary file; I can read text files and PDFs")
+        return text + (TRUNCATED if len(raw) > MAX_READ_BYTES else "")
 
     return ToolResult(summary=await asyncio.to_thread(_read), untrusted=True)
 
@@ -64,9 +86,12 @@ async def file_info(args: PathInput) -> ToolResult:
 
 
 async def search_files(args: SearchInput) -> ToolResult:
-    def _search() -> list[dict[str, Any]]:
+    def _search() -> tuple[list[dict[str, Any]], bool]:
         cutoff = time.time() - args.modified_within_days * 86400 if args.modified_within_days else None
+        after = _local_day_start(args.modified_after) if args.modified_after else None
+        before = _local_day_start(args.modified_before + timedelta(days=1)) if args.modified_before else None
         needle = args.content_contains.lower() if args.content_contains else None
+        deadline = time.monotonic() + SEARCH_BUDGET_S
         hits: list[dict[str, Any]] = []
         for dirpath, dirnames, filenames in os.walk(args.path):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
@@ -78,22 +103,34 @@ async def search_files(args: SearchInput) -> ToolResult:
                     st = full.stat()
                 except OSError:
                     continue
-                if cutoff and st.st_mtime < cutoff:
+                if (cutoff and st.st_mtime < cutoff) or (after and st.st_mtime < after) \
+                        or (before and st.st_mtime >= before):
                     continue
                 if needle:
-                    if full.suffix.lower() not in TEXT_SUFFIXES or st.st_size > MAX_CONTENT_SCAN_BYTES:
+                    if time.monotonic() > deadline:
+                        return hits, True
+                    suffix = full.suffix.lower()
+                    if suffix != PDF_SUFFIX and st.st_size > MAX_CONTENT_SCAN_BYTES:
                         continue
-                    if needle not in full.read_text(encoding="utf-8", errors="ignore").lower():
+                    text = extract_text(full, MAX_CONTENT_SCAN_BYTES)
+                    if text is None or needle not in text.lower():
                         continue
                 hits.append({"path": str(full), "size": st.st_size,
                              "modified": datetime.fromtimestamp(st.st_mtime, UTC).isoformat()})
                 if len(hits) >= args.max_results:
-                    return hits
-        return hits
+                    return hits, False
+        return hits, False
 
-    hits = await asyncio.to_thread(_search)
+    hits, stopped = await asyncio.to_thread(_search)
     listing = "\n".join(h["path"] for h in hits)
-    return ToolResult(summary=f"{len(hits)} match(es)\n{listing}", data=hits, untrusted=True)
+    note = f"\n(Stopped looking inside files after {int(SEARCH_BUDGET_S)} seconds; there may be more.)" \
+        if stopped else ""
+    return ToolResult(summary=f"{len(hits)} match(es)\n{listing}{note}", data=hits, untrusted=True)
+
+
+def _local_day_start(day: date) -> float:
+    """Midnight at the start of `day` on this computer's clock, as a timestamp."""
+    return datetime.combine(day, datetime.min.time()).timestamp()
 
 
 async def create_folder(args: PathInput) -> ToolResult:

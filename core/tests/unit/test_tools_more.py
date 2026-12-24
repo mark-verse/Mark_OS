@@ -19,11 +19,12 @@ from jarvis.tools.files_more import register_more_file_tools
 from jarvis.tools.registry import ToolRegistry
 from jarvis.tools.shell import register_shell_tool, scrubbed_env
 from jarvis.tools.system import register_system_tools
+from tests.fakes import write_minimal_pdf
 
 
 def _executor(tmp_path: Path, choice: str = "approve") -> tuple[ToolExecutor, Path]:
     root = tmp_path / "root"
-    root.mkdir(parents=True)
+    (root / "Downloads").mkdir(parents=True)
     conn = open_database(tmp_path / "t.db")
     registry = ToolRegistry()
     register_more_file_tools(registry)
@@ -125,3 +126,57 @@ async def test_list_running_apps(tmp_path: Path) -> None:
     ex, _ = _executor(tmp_path)
     r = await ex.execute("list_running_apps", {}, RequestContext())
     assert r.status == "ok" and "running programs" in r.summary
+
+
+async def test_read_file_returns_pdf_text(tmp_path: Path) -> None:
+    ex, root = _executor(tmp_path)
+    pdf = root / "Downloads" / "lease.pdf"
+    write_minimal_pdf(pdf, ["Lease renewal due in March"])
+    result = await ex.execute("read_file", {"path": str(pdf)}, RequestContext(user_text="read my lease",
+                                                                              ai_sharing="paid"))
+    assert result.status == "ok" and "Lease renewal due in March" in result.summary
+    assert result.summary.startswith("<untrusted_data>")
+
+    scanned = root / "Downloads" / "scan.pdf"
+    write_minimal_pdf(scanned, [""])
+    ctx = RequestContext(user_text="x", ai_sharing="paid")
+    empty = await ex.execute("read_file", {"path": str(scanned)}, ctx)
+    assert empty.status == "error" and "no selectable text" in empty.summary
+
+
+async def test_read_file_refuses_binary_files(tmp_path: Path) -> None:
+    ex, root = _executor(tmp_path)
+    image = root / "Downloads" / "photo.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00")
+    ctx = RequestContext(user_text="x", ai_sharing="paid")
+    result = await ex.execute("read_file", {"path": str(image)}, ctx)
+    assert result.status == "error" and "binary" in result.summary
+
+
+async def test_search_finds_a_pdf_by_its_content(tmp_path: Path) -> None:
+    ex, root = _executor(tmp_path)
+    write_minimal_pdf(root / "Downloads" / "agreement.pdf", ["Lease renewal due in March"])
+    write_minimal_pdf(root / "Downloads" / "menu.pdf", ["Idli and dosa"])
+    result = await ex.execute("search_files", {"path": str(root), "content_contains": "LEASE renewal"},
+                              RequestContext(user_text="find my lease"))
+    assert result.status == "ok" and "agreement.pdf" in result.summary and "menu.pdf" not in result.summary
+
+
+async def test_search_by_date_range(tmp_path: Path) -> None:
+    from datetime import datetime
+
+    ex, root = _executor(tmp_path)
+    folder = root / "Downloads"
+    times = {"november.txt": datetime(2026, 11, 30, 23, 59), "early.txt": datetime(2026, 12, 1, 0, 1),
+             "late.txt": datetime(2026, 12, 10, 23, 0), "after.txt": datetime(2026, 12, 11, 0, 30)}
+    for name, when in times.items():
+        (folder / name).write_text(name)
+        os.utime(folder / name, (when.timestamp(), when.timestamp()))
+    ctx = RequestContext(user_text="x")
+    days = {"modified_after": "2026-12-01", "modified_before": "2026-12-10"}
+    result = await ex.execute("search_files", {"path": str(folder), **days}, ctx)
+    names = sorted(Path(hit["path"]).name for hit in result.data)
+    assert names == ["early.txt", "late.txt"]
+    swapped = {"modified_after": "2026-12-10", "modified_before": "2026-12-01"}
+    backwards = await ex.execute("search_files", {"path": str(folder), **swapped}, ctx)
+    assert backwards.status == "error" and "later than" in backwards.summary
