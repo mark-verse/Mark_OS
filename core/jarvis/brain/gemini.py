@@ -24,6 +24,7 @@ from jarvis.brain.types import (
     ModelError,
     ModelReply,
     RateLimitedError,
+    SearchAnswer,
     ToolCall,
     ToolResultItem,
     TransientError,
@@ -167,16 +168,26 @@ def map_error(exc: BaseException) -> BrainError:
 # -- the chat model ---------------------------------------------------------------------------------
 
 
+def _make_client(api_key: str, timeout_s: float) -> genai.Client:
+    """A client with our timeout and no SDK retries (callers retry transient errors once themselves)."""
+    return genai.Client(api_key=api_key,
+                        http_options=types.HttpOptions(timeout=int(timeout_s * 1000),
+                                                       retry_options=types.HttpRetryOptions(attempts=1)))
+
+
+async def _close(client: Any) -> None:
+    aclose = getattr(getattr(client, "aio", None), "aclose", None)
+    if aclose is not None:
+        await aclose()
+
+
 class GeminiChatModel:
     def __init__(self, api_key: str, *, store: bool | None, timeout_s: float = 60.0, client: Any = None,
                  retry_delay_s: float = 1.5) -> None:
         # False on paid keys (Google logs paid requests unless told not to); None means the field is not sent.
         self._store = store
         self._retry_delay_s = retry_delay_s
-        self._client = client if client is not None else genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=int(timeout_s * 1000),
-                                           retry_options=types.HttpRetryOptions(attempts=1)))
+        self._client = client if client is not None else _make_client(api_key, timeout_s)
 
     def _config(self, system: str, tools: list[dict[str, Any]], thinking: str | None,
                 max_output_tokens: int) -> types.GenerateContentConfig:
@@ -233,10 +244,79 @@ class GeminiChatModel:
         return types.Content(role="tool", parts=parts)
 
     async def aclose(self) -> None:
-        aclose = getattr(getattr(self._client, "aio", None), "aclose", None)
-        if aclose is not None:
-            await aclose()
+        await _close(self._client)
 
 
 def make_gemini_model(api_key: str, key_type: KeyType, timeout_s: float) -> GeminiChatModel:
     return GeminiChatModel(api_key, store=False if key_type == "paid" else None, timeout_s=timeout_s)
+
+
+# -- web search (Google Search grounding) -----------------------------------------------------------
+
+_SEARCH_SYSTEM = (
+    "Answer the question with Google Search. Reply in plain sentences without Markdown, in at most about "
+    "150 words. Give the facts you found and their dates when they matter. If the results don't answer "
+    "the question, say so."
+)
+
+
+def parse_search_response(response: types.GenerateContentResponse) -> SearchAnswer:
+    reply = parse_response(response)  # same block and empty-answer handling as chat replies
+    if not reply.text.strip():
+        raise ModelError("Gemini returned an empty search answer.")
+    candidates = response.candidates or []
+    meta = candidates[0].grounding_metadata if candidates else None
+    sources: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for chunk in (meta.grounding_chunks if meta else None) or []:
+        web = chunk.web
+        if web is None or not web.uri or web.uri in seen:
+            continue
+        seen.add(web.uri)
+        sources.append((web.title or web.domain or web.uri, web.uri))
+    listed = {query.strip() for query in (meta.web_search_queries if meta else None) or [] if query.strip()}
+    # Google bills every unique non-empty query it runs, and can run more than it lists: count at least one.
+    return SearchAnswer(text=reply.text, sources=sources, queries=max(1, len(listed)), usage=reply.usage)
+
+
+class GeminiSearcher:
+    """One grounded request with the Google Search tool only. Used with paid keys (store is off)."""
+
+    def __init__(self, api_key: str = "", *, timeout_s: float = 60.0, client: Any = None,
+                 thinking: str | None = "low", max_output_tokens: int = 2048,
+                 retry_delay_s: float = 1.5) -> None:
+        self._client = client if client is not None else _make_client(api_key, timeout_s)
+        self._config = types.GenerateContentConfig(
+            system_instruction=_SEARCH_SYSTEM,
+            tools=[types.Tool(google_search=types.GoogleSearch())],
+            max_output_tokens=max_output_tokens,
+            thinking_config=(types.ThinkingConfig(thinking_level=types.ThinkingLevel(thinking.upper()))
+                             if thinking else None),
+            store=False,
+        )
+        self._retry_delay_s = retry_delay_s
+
+    async def search(self, *, model: str, query: str) -> SearchAnswer:
+        retried = False
+        while True:
+            try:
+                response = await self._client.aio.models.generate_content(
+                    model=model, contents=query, config=self._config)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - every failure is sorted by map_error
+                error = map_error(exc)
+                if isinstance(error, TransientError) and not retried:
+                    retried = True
+                    log.warning("brain.gemini_search_retry", model=model, reason=str(error))
+                    await asyncio.sleep(self._retry_delay_s)
+                    continue
+                raise error from exc
+            return parse_search_response(response)
+
+    async def aclose(self) -> None:
+        await _close(self._client)
+
+
+def make_gemini_searcher(api_key: str, timeout_s: float) -> GeminiSearcher:
+    return GeminiSearcher(api_key, timeout_s=timeout_s)

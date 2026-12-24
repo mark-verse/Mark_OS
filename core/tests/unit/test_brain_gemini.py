@@ -7,7 +7,7 @@ import httpx
 import pytest
 from google.genai import errors, types
 
-from jarvis.brain.gemini import GeminiChatModel, make_gemini_model, map_error, parse_response
+from jarvis.brain.gemini import GeminiChatModel, GeminiSearcher, make_gemini_model, map_error, parse_response
 from jarvis.brain.types import (
     AuthError,
     BlockedError,
@@ -243,3 +243,56 @@ async def test_aclose_closes_the_client() -> None:
 def test_make_gemini_model_store_flag() -> None:
     assert make_gemini_model("k", "paid", 60)._store is False
     assert make_gemini_model("k", "free", 60)._store is None
+
+
+# -- web search (Google Search grounding) ----------------------------------------------------------------
+
+
+def grounded(text: str, chunks: list[tuple[str, str]], queries: list[str]) -> types.GenerateContentResponse:
+    response = resp([types.Part(text=text)])
+    assert response.candidates
+    found = [types.GroundingChunk(web=types.GroundingChunkWeb(title=t, uri=u)) for t, u in chunks]
+    response.candidates[0].grounding_metadata = types.GroundingMetadata(grounding_chunks=found,
+                                                                        web_search_queries=queries)
+    return response
+
+
+async def test_gemini_searcher_parses_grounding_metadata() -> None:
+    client = FakeClient([grounded("It is 31 degrees in Chennai.",
+                                  [("weather.example", "https://a.example/1"),
+                                   ("news.example", "https://b.example/2"),
+                                   ("weather.example", "https://a.example/1")],
+                                  ["chennai weather", "chennai temperature today"])])
+    searcher = GeminiSearcher(client=client)
+    answer = await searcher.search(model="gemini-test", query="weather in Chennai")
+    assert answer.text == "It is 31 degrees in Chennai."
+    assert answer.sources == [("weather.example", "https://a.example/1"), ("news.example", "https://b.example/2")]
+    assert answer.queries == 2 and answer.usage == Usage(100, 20, 15)
+    call = client.calls[0]
+    assert call["model"] == "gemini-test" and call["contents"] == "weather in Chennai"
+    config = call["config"]
+    assert [tool.google_search is not None for tool in config.tools] == [True]  # search only, no functions
+    assert config.store is False  # searches run on paid keys: ask Google not to keep the request
+
+
+async def test_gemini_searcher_counts_one_query_when_none_are_listed() -> None:
+    searcher = GeminiSearcher(client=FakeClient([resp([types.Part(text="Hello.")])]))
+    answer = await searcher.search(model="gemini-test", query="say hello")
+    assert answer.queries == 1 and answer.sources == []
+
+
+@pytest.mark.parametrize(("exc", "kind"), [
+    (api_error(400, "API key not valid. Please pass a valid API key.", "INVALID_ARGUMENT"), AuthError),
+    (api_error(429, "Resource has been exhausted", "RESOURCE_EXHAUSTED"), RateLimitedError),
+    (api_error(400, "Search grounding is not supported for this model", "INVALID_ARGUMENT"), ModelError),
+])
+async def test_gemini_searcher_maps_errors(exc: BaseException, kind: type[Exception]) -> None:
+    searcher = GeminiSearcher(client=FakeClient([exc]))
+    with pytest.raises(kind):
+        await searcher.search(model="gemini-test", query="anything")
+
+
+async def test_gemini_searcher_retries_a_transient_error_once() -> None:
+    client = FakeClient([api_error(503, "overloaded", "UNAVAILABLE"), resp([types.Part(text="Fine.")])])
+    answer = await GeminiSearcher(client=client, retry_delay_s=0).search(model="gemini-test", query="q")
+    assert answer.text == "Fine." and len(client.calls) == 2

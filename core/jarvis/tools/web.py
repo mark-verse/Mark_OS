@@ -1,17 +1,21 @@
-"""fetch_page (Tier 0): download a public web page and extract its text. Output is untrusted data.
+"""Web tools (Tier 0, output is untrusted data).
 
-Blocks localhost and private-network addresses so a page cannot steer Jarvis at local services.
+fetch_page downloads a public web page and extracts its text. It blocks localhost and private-network
+addresses so a page cannot steer Jarvis at local services. web_search asks Google Search through the
+brain's search backend (registered only when one is given).
 """
 
 from __future__ import annotations
 
 import ipaddress
 from html.parser import HTMLParser
+from typing import Protocol
 from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, Field, field_validator
 
+from jarvis.brain.types import SearchAnswer
 from jarvis.safety.tiers import RiskTier
 from jarvis.tools.registry import ToolRegistry, ToolResult, ToolSpec
 
@@ -104,5 +108,31 @@ def make_fetch_page(transport: httpx.AsyncBaseTransport | None = None) -> ToolSp
                     RiskTier.READ_ONLY, timeout_s=20)
 
 
-def register_web_tools(registry: ToolRegistry, transport: httpx.AsyncBaseTransport | None = None) -> None:
+class SearchBackend(Protocol):
+    async def search(self, query: str) -> SearchAnswer: ...
+
+
+class WebSearchInput(BaseModel):
+    query: str = Field(min_length=1, max_length=500, description="What to search for, in plain words")
+
+
+def make_web_search(backend: SearchBackend, timeout_s: float = 70.0) -> ToolSpec:
+    async def web_search(args: WebSearchInput) -> ToolResult:
+        answer = await backend.search(args.query)
+        lines = [answer.text]
+        if answer.sources:
+            lines += ["", "Sources:", *(f"- {title}: {url}" for title, url in answer.sources)]
+        return ToolResult(summary="\n".join(lines), untrusted=True,
+                          data={"sources": [{"title": t, "url": u} for t, u in answer.sources],
+                                "queries": answer.queries})
+
+    return ToolSpec("web_search", "Search the web with Google for news, weather, prices, scores or other "
+                    "facts that may have changed. Works with paid Gemini keys.", WebSearchInput, web_search,
+                    RiskTier.READ_ONLY, timeout_s=timeout_s)
+
+
+def register_web_tools(registry: ToolRegistry, transport: httpx.AsyncBaseTransport | None = None,
+                       search: SearchBackend | None = None) -> None:
     registry.register(make_fetch_page(transport))
+    if search is not None:
+        registry.register(make_web_search(search))

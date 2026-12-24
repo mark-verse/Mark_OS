@@ -14,10 +14,11 @@ from jarvis.tools.registry import ToolRegistry
 from jarvis.tools.reminders import register_reminder_tools
 from jarvis.tools.shell import register_shell_tool
 from jarvis.tools.system import register_system_tools
-from jarvis.tools.web import register_web_tools
+from jarvis.tools.web import SearchBackend, register_web_tools
 
 
-def build_registry(config: JarvisConfig, conn: sqlite3.Connection) -> ToolRegistry:
+def build_registry(config: JarvisConfig, conn: sqlite3.Connection,
+                   web_search: SearchBackend | None = None) -> ToolRegistry:
     registry = ToolRegistry()
     register_file_tools(registry)
     register_more_file_tools(registry)
@@ -25,7 +26,7 @@ def build_registry(config: JarvisConfig, conn: sqlite3.Connection) -> ToolRegist
     register_app_tools(registry, config.apps.extra)
     register_clipboard_tools(registry)
     register_system_tools(registry)
-    register_web_tools(registry)
+    register_web_tools(registry, search=web_search)
     register_shell_tool(registry, timeout_s=config.safety.shell_timeout_s,
                         output_limit=config.safety.shell_output_limit)
     register_reminder_tools(registry, conn)

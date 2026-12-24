@@ -166,3 +166,18 @@ def test_paid_summary(meter: UsageMeter) -> None:
     s = meter.summary("paid", FL)
     assert s.text == "This month: $0.85 of $10.00 (estimated). Today: $0.85 of $1.00."
     assert s.warn and s.daily_cap_usd == 1.0 and s.monthly_cap_usd == 10.0
+
+
+def test_search_cost_counts_after_the_free_allowance(clock: Clock) -> None:
+    conn = open_database(":memory:")
+    config = JarvisConfig(models={"free_searches_per_month": 1})
+    meter = UsageMeter(conn, config, AppSettings(conn), clock=clock, local_tz=IST)
+    assert meter.record(FL, "paid", Usage(), searches=1) == 0.0  # inside the monthly allowance
+    assert meter.record(FL, "paid", Usage(), searches=2) == pytest.approx(2 * 0.014)
+    tokens = Usage(input_tokens=1000, output_tokens=100)
+    assert meter.record(FL, "paid", tokens, searches=1) == pytest.approx(
+        estimate_cost(tokens, config.models.prices[FL]) + 0.014)
+    assert meter.searches_this_month() == 4
+    clock.set("2027-01-01T00:00:00+05:30")  # a new month: the allowance starts again
+    assert meter.searches_this_month() == 0
+    assert meter.record(FL, "paid", Usage(), searches=1) == 0.0

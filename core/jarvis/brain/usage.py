@@ -107,20 +107,38 @@ class UsageMeter:
         log.warning("brain.unknown_model_price", model=model)
         return max(prices.values(), key=lambda p: p.output)
 
-    def record(self, model: str, key_type: KeyType, usage: Usage) -> float:
-        """Store one finished model request. Returns its estimated cost (free requests cost nothing)."""
-        cost = estimate_cost(usage, self.price_for(model)) if key_type == "paid" else 0.0
+    def record(self, model: str, key_type: KeyType, usage: Usage, searches: int = 0) -> float:
+        """Store one finished model request. Returns its estimated cost (free requests cost nothing).
+
+        searches: Google Search queries the request ran; on paid keys those past the monthly free
+        allowance cost search_usd_per_query each.
+        """
+        cost = 0.0
+        if key_type == "paid":
+            cost = estimate_cost(usage, self.price_for(model))
+            if searches:
+                models = self._config.models
+                used = self.searches_this_month()
+                free_left = max(models.free_searches_per_month - used, 0)
+                cost += max(searches - free_left, 0) * models.search_usd_per_query
         now = self._now()
         local = self._local(now)
         self._conn.execute(
             "INSERT INTO brain_usage(ts, day_pt, day_local, month_local, model, key_type, tokens_in, "
-            "tokens_cached, tokens_out, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "tokens_cached, tokens_out, cost_usd, searches) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (_ts(now), now.astimezone(PACIFIC).date().isoformat(), local.date().isoformat(),
              local.strftime("%Y-%m"), model, key_type, usage.input_tokens, usage.cached_tokens,
-             usage.output_tokens, cost),
+             usage.output_tokens, cost, searches),
         )
         self._conn.commit()
         return cost
+
+    def searches_this_month(self) -> int:
+        """Paid-key Google Search queries this local month (the free allowance is counted against it)."""
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(searches), 0) FROM brain_usage WHERE month_local = ? AND key_type = 'paid'",
+            (self._period_key("month"),)).fetchone()
+        return int(row[0])
 
     # -- free tier ----------------------------------------------------------------------------------
 

@@ -74,6 +74,9 @@ class ModelsConfig(BaseModel):
     deep_thinking: ThinkingLevel = "medium"
     prices: dict[str, ModelPrice] = Field(default_factory=lambda: dict(_DEFAULT_PRICES))
     free_limits: dict[str, FreeLimit] = Field(default_factory=lambda: dict(_DEFAULT_FREE_LIMITS))
+    # Google Search grounding (paid keys): billed per search query after a monthly free allowance.
+    search_usd_per_query: float = Field(default=0.014, ge=0)
+    free_searches_per_month: int = Field(default=5000, ge=0)
 
     @field_validator("prices", mode="before")
     @classmethod

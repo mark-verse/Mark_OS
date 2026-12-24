@@ -36,6 +36,16 @@ class ModelReply:
 
 
 @dataclass(frozen=True)
+class SearchAnswer:
+    """A web search answer from the provider's own search grounding."""
+
+    text: str
+    sources: list[tuple[str, str]]  # (title, url), in the order the provider listed them, no repeats
+    queries: int  # estimated billable searches (the provider can bill more than it lists)
+    usage: Usage
+
+
+@dataclass(frozen=True)
 class ToolResultItem:
     call: ToolCall
     output: str
@@ -78,5 +88,11 @@ class ChatModel(Protocol):
     def assistant_message(self, text: str) -> Any: ...
 
     def tool_results_message(self, results: list[ToolResultItem]) -> Any: ...
+
+    async def aclose(self) -> None: ...
+
+
+class Searcher(Protocol):
+    async def search(self, *, model: str, query: str) -> SearchAnswer: ...
 
     async def aclose(self) -> None: ...
