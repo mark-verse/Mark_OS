@@ -272,3 +272,41 @@ async def test_tamil_names_and_a_bom_survive(h: Harness) -> None:
     with_bom.write_bytes(b"\xef\xbb\xbfhello\r\n")
     assert (await h.run("edit_file", path=str(with_bom), find="hello", replace="vanakkam")).status == "ok"
     assert with_bom.read_bytes() == b"\xef\xbb\xbfvanakkam\r\n"
+
+
+def _failing_writes(monkeypatch: pytest.MonkeyPatch, target: Path, failures: int) -> None:
+    """The next `failures` writes to `target` stop partway (as on a full disk) and raise."""
+    real_write = Path.write_bytes
+    left = {"n": failures}
+
+    def write_bytes(self: Path, data: bytes) -> int:
+        if self == target and left["n"] > 0:
+            left["n"] -= 1
+            real_write(self, data[:3])
+            raise OSError(28, "No space left on device")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+
+
+async def test_edit_file_failed_write_puts_the_original_back(h: Harness,
+                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    target = h.docs / "notes.txt"
+    target.write_bytes(b"hello world\n")
+    _failing_writes(monkeypatch, target, failures=1)
+    result = await h.run("edit_file", path=str(target), find="world", replace="there")
+    assert result.status == "error" and "No space left" in result.summary
+    assert target.read_bytes() == b"hello world\n"  # the half-written change was undone at once
+    assert list((data_dir() / "undo_backups").glob("*.bak")) == []
+
+
+async def test_edit_file_keeps_the_saved_copy_when_the_original_cannot_be_put_back(
+        h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = h.docs / "notes.txt"
+    target.write_bytes(b"hello world\n")
+    _failing_writes(monkeypatch, target, failures=2)  # the change and the repair both fail
+    result = await h.run("edit_file", path=str(target), find="world", replace="there")
+    backups = list((data_dir() / "undo_backups").glob("*.bak"))
+    assert result.status == "error" and len(backups) == 1
+    assert backups[0].read_bytes() == b"hello world\n"  # the only full copy of the original survives
+    assert str(backups[0]) in result.summary  # and the owner is told where it is

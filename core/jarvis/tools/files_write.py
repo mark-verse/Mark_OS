@@ -233,11 +233,27 @@ async def edit_file(args: EditFileInput) -> ToolResult:
     backup.write_bytes(plan.original)
     try:
         plan.path.write_bytes(plan.new_bytes)
-    except OSError:
+    except OSError as exc:
+        # A write that fails partway (a full disk) can leave the file cut short: put the original back,
+        # and keep the saved copy if that fails too.
+        if not _put_back(plan.path, plan.original):
+            raise OSError(f"I couldn't save the change to {plan.path.name} ({exc.strerror or exc}) and "
+                          f"couldn't check that the original is intact. A copy of the original is saved "
+                          f"at {backup}") from exc
         backup.unlink(missing_ok=True)
         raise
     return ToolResult(summary=plan.summary, inverse={"path": str(plan.path), "backup": str(backup),
                                                      "sha256": _sha256(plan.new_bytes)})
+
+
+def _put_back(path: Path, original: bytes) -> bool:
+    """After a failed write: True once the file holds its original bytes again (or never lost them)."""
+    try:
+        if path.read_bytes() != original:
+            path.write_bytes(original)
+        return True
+    except OSError:
+        return False
 
 
 async def undo_edit_file(inverse: dict[str, Any]) -> str:
