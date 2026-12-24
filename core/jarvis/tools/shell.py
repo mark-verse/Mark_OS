@@ -6,9 +6,11 @@ The tier comes from safety.shell_policy via the policy engine; this module only 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 
+import psutil
 from pydantic import BaseModel, Field
 
 from jarvis.platform import get_platform
@@ -34,6 +36,23 @@ def scrubbed_env() -> dict[str, str]:
             if k.upper() in _SAFE_ENV_KEYS and not _SECRETISH.search(k)}
 
 
+def kill_tree(pid: int) -> None:
+    """Stop a command and everything it started. The command is frozen first, so it can neither start
+    more processes nor move on to its next step while its children are being killed."""
+    try:
+        parent = psutil.Process(pid)
+        parent.suspend()
+        children = parent.children(recursive=True)
+    except psutil.Error:
+        children = []
+        with contextlib.suppress(OSError):
+            os.kill(pid, 9)  # signal 9 is SIGKILL on POSIX; os.kill terminates the process on Windows
+        return
+    for proc in (parent, *children):
+        with contextlib.suppress(psutil.Error):
+            proc.kill()
+
+
 def make_run_command(timeout_s: float = 60.0, output_limit: int = 20_000) -> ToolSpec:
     async def run_command(args: RunCommandInput) -> ToolResult:
         platform = get_platform()
@@ -54,7 +73,7 @@ def make_run_command(timeout_s: float = 60.0, output_limit: int = 20_000) -> Too
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
         except (TimeoutError, asyncio.CancelledError):
-            proc.kill()  # kill switch / timeout: never leave the process running
+            kill_tree(proc.pid)  # kill switch / timeout: never leave the command or its children running
             await proc.wait()
             raise
         text = redact_text(out.decode("utf-8", errors="replace"))

@@ -42,6 +42,16 @@ _REPLIES: dict[str, dict[Lang, str]] = {
         "ta": "செயல்தவிர்க்க எதுவும் இல்லை.",
         "tanglish": "Undo panna onnum illa.",
     },
+    "nothing_running": {
+        "en": "Nothing is running right now.",
+        "ta": "இப்போது எதுவும் நடக்கவில்லை.",
+        "tanglish": "Ippo edhuvum nadakkala.",
+    },
+    "stopped": {
+        "en": "Stopped.",
+        "ta": "நிறுத்திவிட்டேன்.",
+        "tanglish": "Niruthiten.",
+    },
     # Reminder alerts outside the window: the notification title, the spoken line, and what is said when
     # no installed voice can say the reminder (Tamil users get a Tanglish line an English voice can read).
     "reminder_title": {

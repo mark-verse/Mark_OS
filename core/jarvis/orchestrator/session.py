@@ -21,7 +21,7 @@ from jarvis.audit.log import AuditLog
 from jarvis.audit.undo import UndoJournal
 from jarvis.brain.agent import Agent, TurnResult
 from jarvis.brain.language import detect_language
-from jarvis.brain.quick import match_quick, run_quick, undo_reply
+from jarvis.brain.quick import is_stop_command, match_quick, run_quick, undo_reply
 from jarvis.brain.replies import reply
 from jarvis.brain.services import BrainServices
 from jarvis.brain.types import ChatModel, Usage
@@ -112,6 +112,9 @@ class Session:
         elif isinstance(event, ev.ApprovalResponse):
             self.approvals.resolve(event.payload)
         elif isinstance(event, ev.UserText):
+            if is_stop_command(event.payload.text, self._services.config.assistant_name):
+                await self._handle_stop(event)  # typed stop words work like the kill switch
+                return
             # Turns run as tasks so cancel and approval answers are received while a turn runs.
             if self._busy():
                 await self._send(ev.Error(payload=ev.ErrorPayload(message=_BUSY, code="busy")))
@@ -126,12 +129,27 @@ class Session:
             )))
 
     async def cancel(self) -> None:
-        """Kill switch: deny pending approvals, cancel the running turn, return to IDLE."""
+        """Kill switch: stop speaking, deny pending approvals, cancel the running turn (and the command it
+        runs), return to IDLE. Programs started in their own window on request keep running."""
+        self._services.speaker.stop()
         self.approvals.cancel_all()
         await self._stop_turn()
         await self.set_state(AssistantState.CANCELLED)
         await self.set_state(AssistantState.IDLE)
         await self._close_retired()
+
+    async def _handle_stop(self, event: ev.UserText) -> None:
+        """A typed stop: cancel what runs; when nothing does, stop speaking or say nothing is running."""
+        if self._busy():
+            await self.cancel()
+            return
+        speaker = self._services.speaker
+        key = "stopped" if speaker.speaking else "nothing_running"
+        speaker.stop()
+        text = reply(key, detect_language(event.payload.text))
+        await self._send(ev.AssistantDelta(payload=ev.AssistantDeltaPayload(turn_id=event.id, text=text)))
+        await self._send(ev.AssistantDone(payload=ev.AssistantDonePayload(turn_id=event.id, text=text,
+                                                                          stop_reason="quick_command")))
 
     async def _handle_undo(self, payload: ev.UndoPayload) -> None:
         """The undo button or event: one action by its id, or else the whole last request."""

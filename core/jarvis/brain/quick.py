@@ -7,6 +7,7 @@ through the ToolExecutor, with ai_sharing="none" because nothing they read is se
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -282,6 +283,26 @@ def match_quick(text: str, now: datetime) -> QuickMatch | None:
     if reminder:
         return QuickMatch("create_reminder", lang, reminder)
     return None
+
+
+# -- stop words (the typed kill switch) ----------------------------------------------------------------
+
+_STOP_EN = r"(?:please )?(?:stop|cancel|abort|halt)(?: (?:it|that|this|now|everything))?(?: now)?(?: please)?"
+_STOP_OTHER = (r"never ?mind|niruthu|nirutthu|niruttu|niruthunga|nirutthunga|niruthidu|nirutthidu|stop pannu|"
+               r"stop pannunga|cancel pannu|cancel pannunga|நிறுத்து|நிறுத்துங்கள்|நிறுத்தவும்|நிறுத்திடு|"
+               r"நிறுத்திவிடு|ரத்து செய்|ரத்து செய்யுங்கள்")
+
+
+@functools.lru_cache(maxsize=8)
+def _stop_pattern(name: str) -> re.Pattern[str]:
+    called = re.escape(name.strip()) if name.strip() else "jarvis"
+    return re.compile(rf"^(?:(?:hey |ok )?{called}[,.!]? )?(?:{_STOP_EN}|{_STOP_OTHER})(?:[,.!]? {called})?$",
+                      re.IGNORECASE)
+
+
+def is_stop_command(text: str, assistant_name: str = "Jarvis") -> bool:
+    """True when the whole message asks to stop: stop, cancel, never mind, niruthu, நிறுத்து and the like."""
+    return bool(_stop_pattern(assistant_name).match(_normalize(text)))
 
 
 # -- running a match ---------------------------------------------------------------------------------
