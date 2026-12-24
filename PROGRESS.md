@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-12-23 (Phase 1: the Gemini brain)._
+_Last updated: 2026-12-24 (Phase 2: tools and the safety gate)._
 
 ## Decisions taken (spec section 13 defaults; tell me to change any)
 1. Primary OS: **Windows** (per your instruction). The platform layer keeps macOS and Linux possible later.
@@ -83,90 +83,119 @@ _Last updated: 2026-12-23 (Phase 1: the Gemini brain)._
 - **Secret masking** also covers Google keys (`AIza...`) and written-out secrets such as
   `password=...` or `API_KEY: ...`.
 
-### Phase 2 (in progress): tools + safety gate
-Done:
-- **Safety core:** `safety/shell_policy.py` (Tier 3 denylist for cmd, PowerShell and POSIX:
-  permanent deletion, formatting, elevation, disabling Defender, the firewall or updates,
-  `curl|sh` and `iwr|iex`, encoded commands, credential stores, system dirs), `safety/path_guard.py`
-  (realpath and symlinks, allowed roots only, UNC blocked, sensitive paths Tier 3),
-  `safety/policy.py` (the gate: path checks on every path-like argument including lists and
-  `cwd`, mass-email cap, untrusted-context flag, unnamed-destination exfiltration check, no
-  "always allow" for email, delete or after untrusted content, and the free-key privacy rule).
-- **Tool registry** (`tools/registry.py`): Pydantic input models produce the tool definitions;
-  Tier 1 tools must declare an undo handler. `tools/catalog.py` registers every tool in one place.
-- **Safety-gated executor** (`tools/executor.py`): validate, gate, audit before, approval (60 s
-  timeout counts as deny, edited args are re-validated and re-gated), run with timeout, audit
-  after, undo journal. External output is wrapped in `<untrusted_data>` and sets the request's
-  `untrusted_context` flag, so later risky calls show the provenance warning. `undo_last()` exists.
-- **Audit log** (`audit/log.py`, before and after every call, args redacted) and **undo journal**
-  (`audit/undo.py`).
-- **Approval broker** (`orchestrator/approvals.py`): sends `approval_requested` cards with a
-  spoken one-line readback and resolves them from `approval_response`. Cancel denies all pending
-  approvals. Turns run as asyncio tasks, so cancel and approvals arrive mid-turn.
-- **Always-allow rules** (`safety/permissions.py`): "Always allow this exact action" is stored as
-  tool + SHA-256 of the exact args in `permissions`. Matching calls skip the card. It is never used
-  for email, delete, or after untrusted content (enforced by the gate's `allow_always_option`).
-- **Confirmation card UI** (`app/src/components/ConfirmCard.tsx`): tool, exact args, reason,
-  tier, untrusted warning, Approve / Deny / Always allow (only when offered).
-- **Tools so far:** list_dir, read_file, file_info, search_files (name, date, content) at Tier 0;
-  move and create_folder at Tier 1 (undoable); delete at Tier 2 (Recycle Bin via send2trash);
-  run_command (scrubbed env, no stdin, timeout kills the process, truncated and redacted output;
-  tier from the shell policy); get_datetime, system_info and list_running_apps at Tier 0; open_file and open_url
-  at Tier 1 (opening .exe/.bat/.ps1/.lnk/.vbs and similar is raised to Tier 2; URLs must be http(s));
-  read_clipboard (Tier 0, untrusted) and write_clipboard (Tier 1, undo restores the old text;
-  Windows uses PowerShell with the text passed via stdin); create_reminder and cancel_reminder
-  (Tier 1, undoable) and list_reminders (Tier 0), stored in SQLite; fetch_page (Tier 0: public
-  http(s) only, localhost and private networks blocked even after redirects, 2 MB cap, HTML to text,
-  output untrusted).
+### Phase 2: Tools + safety gate ✅ (code complete, tests green on Linux)
+Spec scenarios 2, 3, 6, 8, 9 and 11 pass end to end through the WebSocket server
+(`core/tests/acceptance/test_phase2_scenarios.py`, with a scripted stand-in model and a fake
+platform, so nothing real opens or speaks). The safety test suite passes 100%.
 
-Still to do in Phase 2:
-- App tools still missing: open_app (allowlisted app names, no shell), focus_window, close_app (Tier 2).
-- web_search: check in Google's docs whether Gemini's built-in Google Search tool can run in the
-  same request as our function tools; otherwise add a separate search step.
-- Reminders: a Windows toast notification and a spoken reminder (the in-app alert is done).
-- A settings screen to review and revoke always-allow rules. Activity log UI with undo buttons. Edit button
-  on the card. Tray menu and a global kill switch that also stops browser actions and TTS.
-- Scenario tests for 2, 3, 6, 8, 9, 11 now that the brain exists.
+**The safety gate**
+- `safety/shell_policy.py`: a Tier 3 denylist for cmd, PowerShell and POSIX (permanent deletion,
+  formatting, elevation, disabling Defender, the firewall or updates, `curl|sh` and `iwr|iex`,
+  encoded commands, credential stores, system folders). Then your exact allowlist, then the
+  read-only allowlist; anything else asks.
+- `safety/path_guard.py`: real paths (symlinks followed), allowed folders only, UNC and device paths
+  blocked, credential folders Tier 3. An allowed folder itself can't be moved, renamed or deleted.
+- `safety/policy.py`: one gate for every call. It checks every path-like argument, caps mass
+  email, flags actions that follow untrusted content, blocks unnamed destinations after untrusted
+  content, applies the free-key privacy rule, and never offers "always allow" for email, delete or
+  after untrusted content.
+- `tools/executor.py`: validate, gate, audit, ask, run with a timeout, audit again, record undo.
+  Text from files, web pages and the clipboard reaches the AI wrapped in `<untrusted_data>`; the
+  window shows the plain text.
+- **Undo** (`audit/undo.py`, migration 0003): "undo that" (English, Tamil, Tanglish) reverses every
+  action of the last request, newest first. Each tool card and activity entry can undo exactly its
+  own action. Undo steps are audited and refused if their paths left the allowed folders.
+- **Kill switch**: Ctrl+Alt+Shift+X, Esc in the bar, the Stop button, the tray's Stop item, or
+  typing stop, cancel, never mind, niruthu or நிறுத்து. It answers an open card with No, stops
+  the turn, silences speech, and kills a running command together with everything it started.
+  Nothing runs after it. Approved background windows (dev servers) keep running.
+
+**Tools** (Tier 0 runs, Tier 1 runs and can be undone, Tier 2 asks first)
+- Files: list_dir, read_file (text, PDFs up to 50 pages, UTF-16), file_info and search_files (name,
+  modified dates, text inside files and PDFs) at Tier 0. move, create_folder, create_file, rename
+  and copy at Tier 1 (create and copy never overwrite). edit_file at Tier 2 with a coloured diff on
+  the card (Windows line endings and byte-order marks kept, original backed up). delete at Tier 2,
+  to the Recycle Bin only, with the files listed on the card.
+- Apps: open_app (a catalog of common Windows apps plus exe paths you configure, started without
+  cmd.exe), focus_window, close_app (asks, closes gently, never closes Windows or security
+  software), open_file and open_url.
+- run_command: scrubbed environment, no prompts, timeout, truncated and redacted output.
+  `background=true` starts dev servers in their own PowerShell window and returns at once.
+- web_search (paid key only) through Gemini's Google Search grounding, with sources. fetch_page:
+  public http(s) only, private networks blocked even after redirects.
+- Reminders: create, cancel and list. Quick commands understand clock times ("at 7 pm", "tomorrow
+  at 9 am", "saayangaalam 7 manikku"). A due reminder shows in every open window, as a Windows
+  notification, and is said aloud.
+- Also get_datetime, system_info, list_running_apps, read_clipboard and write_clipboard, and
+  update_plan, which shows a checklist in the window for tasks with three or more steps.
+
+**The window and the tray**
+- Confirmation cards: the plain question, why the safety policy asks, the AI's own note shown apart
+  and labelled as its words, a diff or file-list preview, a countdown to auto-deny, and Approve,
+  Edit (JSON, checked again by the core), Deny and Always allow (when offered).
+- Each tool call gets a card with status, summary, details and Undo. Plans show as a checklist.
+- Tabs: **Chat**, **Activity** (every action, filtered by tool, risk tier and date, with Undo) and
+  **Settings** (the Gemini key, plus always-allow rules with Revoke).
+- Tray menu: Show or hide, Stop everything, Settings, Quit. Closing the window keeps JARVIS in the
+  tray; hovering the icon shows what it is doing.
+- A keychain that can't be read (blocked by policy) now counts as "no key saved" instead of
+  breaking sign-in.
 
 ## Verification done in this session
-- `uv run pytest -q`: 366 passed (no test calls the real Gemini API; a scripted stand-in model is used).
-- `uv run ruff check .`: clean. `uv run mypy jarvis/safety jarvis/tools` (strict): clean; mypy is
-  also clean on `jarvis/brain`, `jarvis/scheduler`, `jarvis/orchestrator` and `jarvis/server`.
-- `gen_ts_types.py --check`: the protocol file is current. `npm run typecheck` and `npm run build`: clean.
-- The screen was checked in a headless browser against a throwaway core (temporary folder, stand-in
-  model): the key form, the Free / Paid choice, the usage line, a quick command and an AI reply.
-- **Not done here:** a real Gemini request (there is no key in this container, and keys never go
-  into chat), and compiling or running the Tauri app on Windows. Your first run is the real check.
+- `uv run pytest -q`: 591 passed, including the six scenario tests. No test calls the real Gemini API.
+- `uv run ruff check .`: clean. mypy (strict) is clean on `jarvis/safety` and `jarvis/tools`, and
+  also on `jarvis/brain`, `orchestrator`, `server`, `scheduler`, `voice` and `platform`.
+- `gen_ts_types.py --check`: the protocol file is current. `npm run typecheck` and `npm run build`:
+  clean. `cargo check` on the Tauri app: clean.
+- The window was checked in a headless browser, against a scripted core and against the real core
+  in a temporary folder: cards, edit and diff, tool cards, the plan checklist, the activity log with
+  undo, and revoking a rule.
+- **Not done here:** a real Gemini request (no key in this container), and building or running
+  the app on Windows. The PowerShell scripts (notifications, speech, apps, windows) were only
+  parse-checked with PowerShell 7 on Linux. Your first Windows run is the real check.
 
-## Try it on Windows (Phase 1)
-1. Get a Gemini key: open aistudio.google.com, sign in, and choose **Get API key**. It is free.
-2. In `core`, run `uv sync`, then `uv run jarvis-core`.
-3. In `app`, run `npm install`, then `npm run tauri dev`. The window shows **Connected**.
-4. Paste the key into the box, pick **Free** (or **Paid or credits** if billing or credits are on
-   for that Google project), and press **Save**. The key goes to Windows Credential Manager.
-5. Quick commands (no AI, free): "what time is it", "battery", "open youtube.com",
-   "remind me in 2 minutes to drink water", "en reminders enna", "மணி என்ன".
-6. AI requests: "what's in my Downloads folder?", "summarise notes.txt in Documents" (with a free
-   key, a card asks before the file's text goes to Google), "think carefully about how to sort my
-   Downloads folder".
-7. The line under the status light shows free requests left today (or the spending on a paid key).
-8. Esc, or Ctrl+Alt+Shift+X anywhere, cancels a request.
+## Try it on Windows (Phase 2)
+1. In `core`: `uv sync`, then `uv run jarvis-core`. In `app`: `npm install`, then `npm run tauri dev`.
+2. If you haven't yet, save your Gemini key in **Settings** (Free, or Paid or credits).
+3. Set `safety.projects_folder` in `config.toml` if you want a projects folder allowed.
+4. Try, in order:
+   - "Organize my Downloads folder by file type", then "undo that".
+   - "Delete the .tmp files in my Projects folder" (a card lists the files; they go to the
+     Recycle Bin only after you approve).
+   - "Find the lease PDF I downloaded last month".
+   - "Open VS Code with my project and start the dev server" (a card asks before `npm run dev`;
+     add that exact command to `safety.allowlisted_commands` to skip the card).
+   - "Remind me to call Mom at 7 pm" (or "in 2 minutes" to test it now: a Windows notification
+     and a spoken reminder).
+   - Start a long command, then type "stop" or press Ctrl+Alt+Shift+X.
+5. Open **Activity** to see and undo actions, and **Settings** to review always-allow rules.
+6. Right-click the tray icon for Show or hide, Stop everything, Settings and Quit. Closing the
+   window keeps JARVIS in the tray.
 
 ## Next
-1. **Phase 2 (rest).** See "Still to do in Phase 2" above.
+1. **Phase 3: memory**, as in the spec (local embeddings, core profile, export and wipe).
 2. **Streaming replies** from Gemini (replies arrive whole for now).
-3. Phases 3 to 8 as in the spec: memory, voice, vision and browser, Google and MCP, proactive
-   features and computer use, packaging.
+3. Phases 4 to 8 as in the spec: voice, vision and browser, Google and MCP, proactive features and
+   computer use, packaging.
 
 ## Known issues / notes
 - Not yet tested against the live Gemini API (no key in this container). The model names
   (`gemini-3.5-flash-lite`, `gemini-helium`, `gemini-3.1-flash-lite`), prices and free limits are
   in `config.toml` under `[models]`; if Google renames a model or changes a limit, change it there.
 - Usage numbers are JARVIS's own count and estimate. Google's AI Studio usage page is the real record.
-- Reminder alerts show inside the JARVIS window only for now (Windows toast and voice later).
+- Web search: Google asks apps that show grounded answers to also show its "Search Suggestions";
+  JARVIS shows the answer and sources but not the suggestions yet.
+- Windows notifications appear under the name "Windows PowerShell": they borrow PowerShell's app
+  id so they work without installing JARVIS. Packaging (Phase 8) gives JARVIS its own.
+- Spoken Tamil needs a Tamil voice installed in Windows (Settings, Time & language, Speech).
+  Without one, JARVIS says a short English line instead.
+- Reminder summaries from the reminder tools show times in UTC (quick-command replies use your
+  local time).
+- Tray: mute mic and pause assistant come with voice (Phase 4). The window gives no notice the
+  first time it closes to the tray.
 - Saving a new key or key type starts Gemini's short-term conversation memory fresh.
 - The optional `voice` extra was removed from `pyproject.toml` for now. openwakeword pulls
   `tflite-runtime` on Linux, which has no wheels for Python 3.12+, and that breaks uv's universal
   lock. It comes back in Phase 4 with Windows-only markers or a separate lock.
 - `requires-python` is `>=3.12,<3.14` to keep the lock resolvable.
-- The tray icon and menu are not implemented yet. The app icons are simple generated placeholders.
+- The app icons are simple generated placeholders.

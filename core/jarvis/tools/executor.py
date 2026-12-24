@@ -45,9 +45,13 @@ class ExecutionResult:
     summary: str
     tool_call_id: str | None = None
     data: Any = None
+    untrusted: bool = False  # the summary holds text from files, web pages or the clipboard
 
     def as_tool_result_text(self) -> str:
-        """Text returned to the model. External content is wrapped as untrusted data."""
+        """Text returned to the model. External content is wrapped as untrusted data (the window shows the
+        plain summary)."""
+        if self.untrusted:
+            return f"[{self.status}] <untrusted_data>\n{self.summary}\n</untrusted_data>"
         return f"[{self.status}] {self.summary}"
 
 
@@ -153,11 +157,9 @@ class ToolExecutor:
         if spec.reversible and result.inverse is not None:
             self.undo.record(call_id, {"tool": spec.name, **result.inverse})
         self.audit.finish(call_id, "ok", result.summary)
-        summary = result.summary
         if result.untrusted:
             ctx.untrusted_context = True  # provenance: later risky calls in this request get flagged
-            summary = f"<untrusted_data>\n{summary}\n</untrusted_data>"
-        return ExecutionResult("ok", summary, call_id, result.data)
+        return ExecutionResult("ok", result.summary, call_id, result.data, untrusted=result.untrusted)
 
     # -- undo (owner-initiated only: never offered to the model as a tool) ------------------------------
 

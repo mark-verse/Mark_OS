@@ -37,7 +37,7 @@ def _executor(tmp_path: Path) -> ToolExecutor:
 async def test_fetch_page_extracts_text_and_marks_untrusted(tmp_path: Path) -> None:
     ctx = RequestContext(user_text="research keyboards")
     r = await _executor(tmp_path).execute("fetch_page", {"url": "https://example.com/kb"}, ctx)
-    assert r.status == "ok" and "<untrusted_data>" in r.summary
+    assert r.status == "ok" and "<untrusted_data>" in r.as_tool_result_text()
     assert "Best boards" in r.summary and "var x" not in r.summary
     assert ctx.untrusted_context  # anything risky later in this request gets the warning
 

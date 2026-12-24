@@ -6,8 +6,12 @@ import sys
 
 from jarvis.platform.base import Platform
 
+_override: Platform | None = None  # tests put a fake platform here, so nothing real opens or speaks
+
 
 def get_platform() -> Platform:
+    if _override is not None:
+        return _override
     if sys.platform == "win32":
         from jarvis.platform.windows import WindowsPlatform
 

@@ -6,8 +6,10 @@ web, handles email and calendar, sees your screen when you ask, and remembers yo
 Safety is a core feature: risky actions need your approval, everything is logged, most actions can
 be undone, and a kill switch stops everything.
 
-> Status: **Phase 0 (foundations) and Phase 1 (the Gemini brain and text chat) are complete,
-> and so is the Phase 2 safety core.** See [PROGRESS.md](PROGRESS.md) for the phase-by-phase state.
+> Status: **Phases 0 to 2 are complete**: foundations, the Gemini brain with text chat, and the
+> tools with their safety gate (files, apps, commands, web search, reminders, undo, the activity
+> log, the kill switch and the tray). See [PROGRESS.md](PROGRESS.md) for the phase-by-phase state
+> and the steps to try it on Windows.
 
 ## Architecture
 
@@ -17,8 +19,9 @@ Desktop UI (Tauri v2 + React)  ──WebSocket on 127.0.0.1, per-launch token─
                                                                                ├── safety (policy engine, shell policy, path guard)
                                                                                ├── storage (SQLite + FTS5, migrations)
                                                                                ├── brain (quick commands, Gemini agent loop, router, usage meter)
-                                                                               ├── tools (safety-gated executor, audit, undo)
-                                                                               ├── scheduler (reminder alerts)
+                                                                               ├── tools (files, apps, commands, web, reminders; gated executor, audit, undo)
+                                                                               ├── scheduler (reminders: window, Windows notification, speech)
+                                                                               ├── platform (Windows: apps, windows, notifications, speech)
                                                                                └── memory / voice / vision (later phases)
 ```
 
@@ -58,7 +61,10 @@ Open two PowerShell windows in the repository root.
 
    The window shows **Connected**. Paste your Gemini API key, choose **Free** or **Paid or
    credits**, and click **Save**; the key goes to Windows Credential Manager (look under "Generic
-   Credentials" for `jarvis-assistant`).
+   Credentials" for `jarvis-assistant`). You can change it later under **Settings**.
+
+   JARVIS lives in the tray: closing the window keeps it running, and the tray menu has Show or
+   hide, Stop everything, Settings and Quit.
 
 Or run both at once: `powershell -ExecutionPolicy Bypass -File scripts\dev.ps1`
 
@@ -78,19 +84,32 @@ JARVIS which kind it is:
 Quick commands (the time, the date, battery, opening a website, reminders) never use Gemini and
 work with no key at all, in English, Tamil and Tanglish.
 
+## Safety at a glance
+
+- Every action goes through one safety gate in the core. Reading is allowed; changes that can be
+  undone run and are logged; anything bigger shows a card and waits for your answer; permanent
+  deletion, formatting, system folders, credential stores, elevation and payments are always blocked.
+- JARVIS works only inside your allowed folders. Deleting means the Recycle Bin, never permanent.
+- **Activity** lists every action, with Undo where possible. "Undo that" reverses the last request.
+- Ctrl+Alt+Shift+X, the Stop button, the tray's Stop item or typing "stop" stops everything at once.
+
 ## Configuration
 
 Copy `config.example.toml` to `%LOCALAPPDATA%\Jarvis\config.toml` and edit it. It holds only
-non-secret settings: models, budget caps, allowed folders, hotkeys and voice.
+non-secret settings: models, budget caps, allowed folders, commands that may run without a card
+(`safety.allowlisted_commands`, exact text), reminder alerts, hotkeys and voice.
 
 ## Tests
 
 ```powershell
 cd core
-uv run pytest -q          # unit and safety red-team tests (temp directories only)
+uv run pytest -q          # unit, safety red-team and scenario tests (temp directories only)
+uv run pytest tests/acceptance -q   # just the spec's Phase 2 scenarios
 uv run ruff check .
 uv run mypy jarvis/safety jarvis/tools
 ```
+
+The app: `cd app`, then `npm run typecheck`, `npm run build`, and `cargo check` in `app/src-tauri`.
 
 Regenerate the TypeScript protocol types after changing `core/jarvis/server/events.py`:
 

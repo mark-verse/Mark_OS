@@ -99,7 +99,11 @@ async def test_path_outside_roots_blocked(tmp_path: Path) -> None:
 async def test_list_dir_output_marked_untrusted(tmp_path: Path) -> None:
     executor, root, _, _, _ = _build(tmp_path)
     result = await executor.execute("list_dir", {"path": str(root / "Downloads")}, RequestContext())
-    assert result.status == "ok" and result.summary.startswith("<untrusted_data>")
+    assert result.status == "ok" and result.untrusted
+    # The AI gets file and web text wrapped as data; the window shows the plain summary.
+    assert result.as_tool_result_text().startswith("[ok] <untrusted_data>\n")
+    assert result.as_tool_result_text().endswith("\n</untrusted_data>")
+    assert "<untrusted_data>" not in result.summary
 
 
 async def test_unknown_tool_and_bad_args(tmp_path: Path) -> None:

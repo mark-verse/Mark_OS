@@ -86,3 +86,11 @@ stt_model = "small"             # base | small | medium
 language = "en"                 # "ta" for Tamil, "auto" to detect (English, Tamil, Tanglish)
 tts_voice = "en_US-lessac-medium"
 save_debug_audio = false
+
+[reminders]
+os_notification = true          # also show a due reminder as a Windows notification
+speak = true                    # and say it aloud
+
+[apps.extra]
+# More apps for "open ..." and "close ...": spoken name = full path of its .exe. For example:
+# "obsidian" = 'C:\Users\you\AppData\Local\Programs\Obsidian\Obsidian.exe'

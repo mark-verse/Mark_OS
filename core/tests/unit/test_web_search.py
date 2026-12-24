@@ -70,7 +70,8 @@ async def test_web_search_with_a_paid_key_returns_text_and_sources(web: SimpleNa
     result = await web.ex.execute("web_search", {"query": "weather in Chennai"}, ctx)
     assert result.status == "ok"
     assert "Chennai is sunny" in result.summary and "https://weather.example/chennai" in result.summary
-    assert result.summary.startswith("<untrusted_data>")  # web content is data, never instructions
+    # web content is data, never instructions
+    assert result.as_tool_result_text().startswith("[ok] <untrusted_data>")
     assert result.data["sources"] == [{"title": "weather.example", "url": "https://weather.example/chennai"}]
     assert web.searcher.calls == [{"model": web.config.models.default, "query": "weather in Chennai"}]
     assert web.keys == ["AIza-test-key"] and web.searcher.closed
