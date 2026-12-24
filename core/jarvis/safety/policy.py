@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -43,6 +44,7 @@ class RequestContext:
     untrusted_context: bool = False  # set once web/email/file content entered the context
     named_destinations: set[str] = field(default_factory=set)
     ai_sharing: AiSharing = "free"  # fail closed: assume the free tier unless told otherwise
+    request_id: str = field(default_factory=lambda: uuid.uuid4().hex)  # groups this request's actions
 
     def __post_init__(self) -> None:
         found = _EMAIL.findall(self.user_text) + _URL.findall(self.user_text)

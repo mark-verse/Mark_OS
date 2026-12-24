@@ -15,9 +15,10 @@ from typing import Any, Literal
 from jarvis.brain.language import Lang, detect_language
 from jarvis.brain.replies import format_date, format_time, reply
 from jarvis.safety.policy import RequestContext
-from jarvis.tools.executor import ToolExecutor
+from jarvis.tools.executor import ToolExecutor, UndoReport
 
-Intent = Literal["time", "date", "system", "open_url", "list_reminders", "create_reminder", "help"]
+Intent = Literal["time", "date", "system", "open_url", "list_reminders", "create_reminder", "help",
+                 "undo"]
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,17 @@ _SIMPLE: list[tuple[Intent, re.Pattern[str]]] = [
         r"(?:what are )?my reminders", r"what reminders do i have", r"(?:do i have )?any reminders",
         r"(?:en |enoda |ennoda )?reminders? (?:enna|kaattu|kaatu|sollu|list pannu|irukka|irukku)(?: irukku)?",
         r"(?:என் |எனது )?நினைவூட்டல்(?:கள்|களை)(?: காட்டு| என்ன| சொல்லு)?",
+    )),
+    ("undo", _full(
+        r"undo", r"undo (?:that|it|this|the last (?:thing|action|step|change))",
+        r"undo what you (?:just )?did", r"(?:reverse|revert) (?:that|it|the last (?:thing|action|change))",
+        r"take (?:that|it) back", r"put (?:it|them|everything) back",
+        r"(?:adha |idha |athai |adhai )?undo (?:pannu|pannunga|panni vidu|pannidu)",
+        r"(?:adha |idha |athai |adhai )?thirumba (?:maathu|mathu|maathidu|maathunga|vechidu|vaichidu)",
+        r"(?:pazhaya|munnadi) (?:padi|maathiri|mathiri) (?:maathu|mathu|vechidu|vaichidu)",
+        r"(?:அதை |இதை )?செயல்தவிர்(?:க்கவும்|த்திடு|த்துவிடு)?",
+        r"(?:அதை |இதை )?திரும்பப் ?பெறு(?:ங்கள்)?",
+        r"(?:பழைய|முந்தைய) (?:நிலைக்கு|படி) (?:மாற்று|வை)(?:ங்கள்)?",
     )),
     ("help", _full(
         r"what can you do(?: for me)?", r"help", r"how can you help(?: me)?", r"what can i ask(?: you)?",
@@ -177,6 +189,18 @@ def match_quick(text: str, now: datetime) -> QuickMatch | None:
 # -- running a match ---------------------------------------------------------------------------------
 
 
+def undo_reply(report: UndoReport, lang: Lang) -> str:
+    """What JARVIS says after "undo that", in the owner's language (the step lines stay as written)."""
+    done, failed = "\n".join(report.undone), "\n".join(report.failed)
+    if report.nothing:
+        return reply("undo_nothing", lang)
+    if not report.failed:
+        return reply("undo_done", lang, items=done)
+    if not report.undone:
+        return reply("undo_failed", lang, failed=failed)
+    return reply("undo_partial", lang, items=done, failed=failed)
+
+
 def _local(iso: Any, now: datetime) -> datetime:
     try:
         moment = datetime.fromisoformat(str(iso))
@@ -198,6 +222,8 @@ async def run_quick(match: QuickMatch, executor: ToolExecutor, user_text: str, n
     lang = match.lang
     if match.intent == "help":
         return reply("help", lang)
+    if match.intent == "undo":
+        return undo_reply(await executor.undo_request(), lang)
     ctx = RequestContext(user_text=user_text, ai_sharing="none")
     tool = {"time": "get_datetime", "date": "get_datetime", "system": "system_info",
             "open_url": "open_url", "list_reminders": "list_reminders",

@@ -136,4 +136,11 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL
     );
     """,
+    # 0003 - undo per request, readable always-allow rules, web searches in the usage meter.
+    """
+    ALTER TABLE tool_calls ADD COLUMN request_id TEXT;
+    CREATE INDEX idx_tool_calls_request ON tool_calls(request_id);
+    ALTER TABLE permissions ADD COLUMN summary TEXT;
+    ALTER TABLE brain_usage ADD COLUMN searches INTEGER NOT NULL DEFAULT 0;
+    """,
 ]

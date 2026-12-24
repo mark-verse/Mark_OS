@@ -304,3 +304,30 @@ def test_key_store_failure_is_explained_and_window_stays_connected(
         done = collect_until(ws, lambda e: e["type"] == "assistant_done")
         assert done[-1]["payload"]["stop_reason"] == "quick_command"
     assert not secrets.has_secret(secrets.GEMINI_API_KEY)
+
+
+def test_undo_event_reverses_the_last_request(tmp_path: Path) -> None:
+    with TestClient(make_app(tmp_path)) as client, client.websocket_connect("/ws") as ws:
+        _auth(ws)
+        ws.receive_text()
+        _send(ws, "user_text", {"text": "remind me in 10 minutes to stretch"})
+        collect_until_idle(ws)
+        _send(ws, "undo", {})
+        note = collect_until(ws, lambda e: e["type"] == "notification")[-1]["payload"]
+        assert note["title"] == "Undo" and "Reminder cancelled." in note["body"]
+        _send(ws, "undo", {})
+        again = collect_until(ws, lambda e: e["type"] == "notification")[-1]["payload"]
+        assert again["body"] == "There's nothing to undo."
+    conn = open_database(tmp_path / "j.db")
+    assert conn.execute("SELECT status FROM reminders").fetchone()[0] == "cancelled"
+
+
+def test_undo_that_quick_command(client: TestClient) -> None:
+    with client.websocket_connect("/ws") as ws:
+        _auth(ws)
+        ws.receive_text()
+        _send(ws, "user_text", {"text": "remind me in 10 minutes to stretch"})
+        collect_until_idle(ws)
+        _send(ws, "user_text", {"text": "undo that"})
+        done = [e for e in collect_until_idle(ws) if e["type"] == "assistant_done"][0]
+        assert done["payload"]["text"].startswith("Done, I undid that")

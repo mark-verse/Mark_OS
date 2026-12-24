@@ -22,6 +22,26 @@ _REPLIES: dict[str, dict[Lang, str]] = {
                     "kidaikkum). Time, date, battery, reminders, website open panradhu maadhiri quick "
                     "commands key illama kooda work aagum.",
     },
+    "undo_done": {
+        "en": "Done, I undid that:\n{items}",
+        "ta": "சரி, அதைச் செயல்தவிர்த்தேன்:\n{items}",
+        "tanglish": "Seri, adha undo panniten:\n{items}",
+    },
+    "undo_partial": {
+        "en": "I undid part of it:\n{items}\nThese could not be undone:\n{failed}",
+        "ta": "ஒரு பகுதியை மட்டும் செயல்தவிர்த்தேன்:\n{items}\nஇவற்றைச் செயல்தவிர்க்க முடியவில்லை:\n{failed}",
+        "tanglish": "Konjam mattum undo panniten:\n{items}\nIdhellam undo panna mudiyala:\n{failed}",
+    },
+    "undo_failed": {
+        "en": "I couldn't undo that:\n{failed}",
+        "ta": "அதைச் செயல்தவிர்க்க முடியவில்லை:\n{failed}",
+        "tanglish": "Adha undo panna mudiyala:\n{failed}",
+    },
+    "undo_nothing": {
+        "en": "There's nothing to undo.",
+        "ta": "செயல்தவிர்க்க எதுவும் இல்லை.",
+        "tanglish": "Undo panna onnum illa.",
+    },
     "bad_key": {
         "en": "Google didn't accept the Gemini key. Please check it in Settings.",
         "ta": "Google இந்த Gemini key-ஐ ஏற்கவில்லை. Settings-இல் சரிபார்க்கவும்.",

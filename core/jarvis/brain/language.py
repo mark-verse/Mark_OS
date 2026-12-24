@@ -16,7 +16,8 @@ _TANGLISH_WORDS = frozenset({
     "irukka", "inniki", "innikku", "ippo", "ippa", "nimisham", "nimishathula", "nimishattula", "evlo",
     "evvalavu", "eppadi", "epdi", "seri", "illa", "illai", "venum", "venam", "vendam", "mudiyum",
     "mudiyuma", "theriyum", "theriyuma", "romba", "konjam", "paaru", "podu", "kaattu", "aachu",
-    "nu", "ku", "la", "da",
+    "nu", "ku", "la", "da", "adha", "idha", "adhai", "athai", "thirumba", "maathu", "maathunga", "maathidu",
+    "pannidu", "vechidu", "pazhaya", "munnadi",
 })
 
 

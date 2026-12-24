@@ -12,6 +12,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -20,7 +21,7 @@ from jarvis.audit.log import AuditLog
 from jarvis.audit.undo import UndoJournal
 from jarvis.brain.agent import Agent, TurnResult
 from jarvis.brain.language import detect_language
-from jarvis.brain.quick import match_quick, run_quick
+from jarvis.brain.quick import match_quick, run_quick, undo_reply
 from jarvis.brain.replies import reply
 from jarvis.brain.services import BrainServices
 from jarvis.brain.types import ChatModel, Usage
@@ -38,6 +39,7 @@ Send = Callable[[BaseModel], Awaitable[None]]
 log = get_logger(__name__)
 
 _INTERNAL_ERROR = "Something went wrong on my side. Please try again."
+_BUSY = "Still working on the last request. Say stop to cancel it."
 _EMPTY_KEY = "That API key is empty. Copy the key from Google AI Studio and paste it again."
 _KEY_NOT_SAVED = ("Windows Credential Manager would not store the key, so it was not saved. "
                   "On a work laptop a security policy can block this; "
@@ -112,10 +114,11 @@ class Session:
         elif isinstance(event, ev.UserText):
             # Turns run as tasks so cancel and approval answers are received while a turn runs.
             if self._busy():
-                await self._send(ev.Error(payload=ev.ErrorPayload(
-                    message="Still working on the last request. Say stop to cancel it.", code="busy")))
+                await self._send(ev.Error(payload=ev.ErrorPayload(message=_BUSY, code="busy")))
                 return
             self._turn = asyncio.create_task(self._handle_user_text(event))
+        elif isinstance(event, ev.Undo):
+            await self._handle_undo(event.payload)
         else:
             await self._send(ev.Error(payload=ev.ErrorPayload(
                 message=f"'{getattr(event, 'type', '?')}' is not available yet in this build.",
@@ -129,6 +132,20 @@ class Session:
         await self.set_state(AssistantState.CANCELLED)
         await self.set_state(AssistantState.IDLE)
         await self._close_retired()
+
+    async def _handle_undo(self, payload: ev.UndoPayload) -> None:
+        """The undo button or event: one action by its id, or else the whole last request."""
+        if self._busy():
+            await self._send(ev.Error(payload=ev.ErrorPayload(message=_BUSY, code="busy")))
+            return
+        if payload.tool_call_id:
+            report = await self._executor.undo_call(payload.tool_call_id)
+        else:
+            report = await self._executor.undo_request()
+        level: Literal["info", "success", "warning"] = (
+            "warning" if report.failed else "info" if report.nothing else "success")
+        await self._send(ev.Notification(payload=ev.NotificationPayload(
+            title="Undo", body=undo_reply(report, "en"), level=level)))
 
     async def _handle_settings(self, event: ev.SettingsUpdate) -> None:
         payload = event.payload

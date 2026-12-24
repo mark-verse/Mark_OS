@@ -20,13 +20,13 @@ class AuditLog:
         self.conn = conn
 
     def begin(self, tool: str, args: dict[str, Any], tier: int, decision: str,
-              untrusted_context: bool, message_id: str | None = None) -> str:
+              untrusted_context: bool, message_id: str | None = None, request_id: str | None = None) -> str:
         """Write the 'before' entry. Returns the tool_call id."""
         call_id = uuid.uuid4().hex
         self.conn.execute(
-            "INSERT INTO tool_calls(id, message_id, tool, args_json, risk_tier, decision, "
-            "untrusted_context, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'started', ?)",
-            (call_id, message_id, tool, json.dumps(redact(args)), tier, decision,
+            "INSERT INTO tool_calls(id, message_id, request_id, tool, args_json, risk_tier, decision, "
+            "untrusted_context, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'started', ?)",
+            (call_id, message_id, request_id, tool, json.dumps(redact(args)), tier, decision,
              int(untrusted_context), _now()),
         )
         self.conn.commit()

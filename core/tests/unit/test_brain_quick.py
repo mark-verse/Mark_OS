@@ -166,3 +166,34 @@ async def test_listing_with_no_reminders(executor_with_db: ToolExecutor) -> None
     assert m is not None
     assert await run_quick(m, executor_with_db, "reminders enna", NOW) == \
         "Ungalukku reminders edhuvum illa."
+
+
+@pytest.mark.parametrize(("text", "lang"), [
+    ("undo", "en"), ("Undo that", "en"), ("undo it", "en"), ("undo the last thing", "en"),
+    ("reverse that", "en"), ("take that back", "en"), ("undo what you just did", "en"),
+    ("adha undo pannu", "tanglish"), ("undo pannu", "tanglish"), ("thirumba maathu", "tanglish"),
+    ("செயல்தவிர்", "ta"), ("அதை திரும்பப் பெறு", "ta")])
+def test_undo_phrases_match(text: str, lang: str) -> None:
+    m = match_quick(text, NOW)
+    assert m is not None and (m.intent, m.lang) == ("undo", lang)
+
+
+@pytest.mark.parametrize("text", ["undo the changes in my report", "how do I undo in Word?"])
+def test_undo_needs_the_whole_message(text: str) -> None:
+    assert match_quick(text, NOW) is None
+
+
+async def test_undo_quick_reply(executor_with_db: ToolExecutor, conn: sqlite3.Connection) -> None:
+    now = datetime.now(IST).replace(second=0, microsecond=0)
+    nothing = match_quick("undo that", now)
+    assert nothing is not None
+    assert await run_quick(nothing, executor_with_db, "undo that", now) == "There's nothing to undo."
+
+    created = match_quick("remind me in 10 minutes to call amma", now)
+    assert created is not None
+    await run_quick(created, executor_with_db, "remind me in 10 minutes to call amma", now)
+    undo = match_quick("adha undo pannu", now)
+    assert undo is not None
+    answer = await run_quick(undo, executor_with_db, "adha undo pannu", now)
+    assert answer.startswith("Seri, adha undo panniten") and "Reminder cancelled." in answer
+    assert conn.execute("SELECT status FROM reminders").fetchone()[0] == "cancelled"

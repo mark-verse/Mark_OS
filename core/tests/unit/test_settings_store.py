@@ -13,8 +13,8 @@ def test_migration_2_creates_tables() -> None:
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"brain_usage", "app_settings"} <= names
     columns = {r["name"] for r in conn.execute("PRAGMA table_info(brain_usage)")}
-    assert columns == {"id", "ts", "day_pt", "day_local", "month_local", "model", "key_type",
-                       "tokens_in", "tokens_cached", "tokens_out", "cost_usd"}
+    assert {"id", "ts", "day_pt", "day_local", "month_local", "model", "key_type",
+            "tokens_in", "tokens_cached", "tokens_out", "cost_usd"} <= columns  # later migrations add more
 
 
 def test_settings_roundtrip() -> None:

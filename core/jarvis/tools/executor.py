@@ -6,8 +6,9 @@ Every tool call goes through `ToolExecutor.execute`. Nothing runs without passin
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -16,7 +17,7 @@ from jarvis.audit.log import AuditLog
 from jarvis.audit.undo import UndoJournal
 from jarvis.safety.permissions import PermissionStore
 from jarvis.safety.policy import GateResult, PolicyEngine, RequestContext
-from jarvis.safety.tiers import Decision
+from jarvis.safety.tiers import Decision, RiskTier
 from jarvis.tools.registry import ToolRegistry, ToolSpec
 
 
@@ -69,7 +70,8 @@ class ToolExecutor:
             return ExecutionResult("error", f"invalid arguments: {exc.errors()[0]['msg']}")
 
         gate = self.policy.evaluate(spec.meta, args, ctx)
-        call_id = self.audit.begin(name, args, int(gate.tier), gate.decision.value, ctx.untrusted_context)
+        call_id = self.audit.begin(name, args, int(gate.tier), gate.decision.value, ctx.untrusted_context,
+                                   request_id=ctx.request_id)
 
         if gate.decision is Decision.BLOCK:
             summary = "Blocked by safety policy: " + "; ".join(gate.reasons)
@@ -106,7 +108,7 @@ class ToolExecutor:
             return ExecutionResult("error", f"invalid edited arguments: {exc.errors()[0]['msg']}")
         gate = self.policy.evaluate(spec.meta, args, ctx)
         call_id = self.audit.begin(spec.name, args, int(gate.tier), gate.decision.value,
-                                   ctx.untrusted_context)
+                                   ctx.untrusted_context, request_id=ctx.request_id)
         if gate.decision is Decision.BLOCK:
             summary = "Blocked by safety policy: " + "; ".join(gate.reasons)
             self.audit.finish(call_id, "blocked", summary)
@@ -143,14 +145,74 @@ class ToolExecutor:
             summary = f"<untrusted_data>\n{summary}\n</untrusted_data>"
         return ExecutionResult("ok", summary, call_id, result.data)
 
+    # -- undo (owner-initiated only: never offered to the model as a tool) ------------------------------
+
+    async def undo_request(self) -> UndoReport:
+        """Reverse every pending action of the most recent request that still has one, newest first.
+
+        A step that fails is reported and stays pending, so the owner can fix the cause and ask again.
+        """
+        return await self._undo_entries(self.undo.latest_request_entries())
+
+    async def undo_call(self, tool_call_id: str) -> UndoReport:
+        """Reverse one action (the undo button on an activity entry)."""
+        entry = self.undo.entry_for_call(tool_call_id)
+        return await self._undo_entries([entry] if entry is not None else [])
+
     async def undo_last(self) -> str:
+        """The single most recent action. Kept for callers that undo one step at a time."""
         pending = self.undo.pending(limit=1)
         if not pending:
             return "Nothing to undo."
-        entry = pending[0]
-        spec = self.registry.get(entry["inverse"]["tool"])
-        if spec is None or spec.undo_handler is None:
-            return "That action cannot be undone."
-        message = await spec.undo_handler(entry["inverse"])
-        self.undo.mark_undone(entry["id"])
-        return message
+        report = await self._undo_entries(pending)
+        return report.failed[0] if report.failed else report.undone[0]
+
+    async def _undo_entries(self, entries: list[dict[str, Any]]) -> UndoReport:
+        report = UndoReport()
+        undo_request_id = uuid.uuid4().hex
+        for entry in entries:
+            inverse = dict(entry["inverse"])
+            tool = str(inverse.get("tool", "?"))
+            details = {k: v for k, v in inverse.items() if k != "tool"}
+            call_id = self.audit.begin(f"undo:{tool}", details, int(RiskTier.REVERSIBLE), "allow", False,
+                                       request_id=undo_request_id)
+            spec = self.registry.get(tool)
+            try:
+                if spec is None or spec.undo_handler is None:
+                    raise ValueError(f"{tool.replace('_', ' ')} cannot be undone")
+                outside = [k for k in _INVERSE_PATH_KEYS
+                           if k in inverse and not self.policy.path_guard.check(str(inverse[k])).allowed]
+                if outside:
+                    raise PermissionError(f"{_label(inverse)} is outside your allowed folders now")
+                message = await spec.undo_handler(inverse)
+            except asyncio.CancelledError:
+                self.audit.finish(call_id, "cancelled", "Cancelled.")
+                raise
+            except Exception as exc:  # an undo that fails is reported, never claimed as done
+                self.audit.finish(call_id, "error", "", error=str(exc))
+                report.failed.append(str(exc))
+                continue
+            self.undo.mark_undone(entry["id"])
+            self.audit.finish(call_id, "ok", message)
+            report.undone.append(message)
+        return report
+
+
+_INVERSE_PATH_KEYS = ("from", "to", "path")
+
+
+def _label(inverse: dict[str, Any]) -> str:
+    for key in _INVERSE_PATH_KEYS:
+        if key in inverse:
+            return str(inverse[key])
+    return str(inverse.get("tool", "this action"))
+
+
+@dataclass
+class UndoReport:
+    undone: list[str] = field(default_factory=list)  # one line per reversed action
+    failed: list[str] = field(default_factory=list)  # why each remaining action could not be reversed
+
+    @property
+    def nothing(self) -> bool:
+        return not self.undone and not self.failed

@@ -28,7 +28,8 @@ def test_detect_language(text: str, lang: str) -> None:
 SAMPLE: dict[str, object] = {
     "reset": "1:30 PM", "time": "1:25 PM", "date": "x", "battery": 80, "cpu": 10, "ram": 40,
     "disk": 120.5, "url": "https://youtube.com", "items": "a", "text": "call amma", "detail": "d",
-    "deep": "Gemini Helium", "model": "Gemini 3.5 Flash Lite", "spent": "$0.85", "cap": "$1.00"}
+    "deep": "Gemini Helium", "model": "Gemini 3.5 Flash Lite", "spent": "$0.85", "cap": "$1.00",
+    "failed": "f"}
 
 
 @pytest.mark.parametrize("lang", ["en", "ta", "tanglish"])
