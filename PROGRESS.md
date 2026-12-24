@@ -142,7 +142,7 @@ platform, so nothing real opens or speaks). The safety test suite passes 100%.
   breaking sign-in.
 
 ## Verification done in this session
-- `uv run pytest -q`: 591 passed, including the six scenario tests. No test calls the real Gemini API.
+- `uv run pytest -q`: 593 passed, including the six scenario tests. No test calls the real Gemini API.
 - `uv run ruff check .`: clean. mypy (strict) is clean on `jarvis/safety` and `jarvis/tools`, and
   also on `jarvis/brain`, `orchestrator`, `server`, `scheduler`, `voice` and `platform`.
 - `gen_ts_types.py --check`: the protocol file is current. `npm run typecheck` and `npm run build`:
