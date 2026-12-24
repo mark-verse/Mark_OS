@@ -5,8 +5,12 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+const TRAY_ID: &str = "jarvis";
 
 #[derive(Serialize)]
 struct CoreConnection {
@@ -39,6 +43,77 @@ fn core_connection(app: AppHandle) -> Result<CoreConnection, String> {
     })
 }
 
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Hides the window when it is in front; otherwise brings it to the front.
+fn toggle_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
+            let _ = window.hide();
+        } else {
+            show_window(app);
+        }
+    }
+}
+
+/// The window reports the assistant's state, so hovering the tray icon shows it.
+#[tauri::command]
+fn set_tray_status(app: AppHandle, status: String) -> Result<(), String> {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let text: String = status.chars().take(60).collect();
+        tray.set_tooltip(Some(format!("Jarvis: {text}"))).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Tray menu: show or hide, Stop (the kill switch), Settings, Quit. A left click shows or hides the window.
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let toggle = MenuItem::with_id(app, "toggle", "Show or hide Jarvis", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop", "Stop everything  (Ctrl+Alt+Shift+X)", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Jarvis", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&toggle, &stop, &settings, &separator, &quit])?;
+
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip("Jarvis: idle")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "toggle" => toggle_window(app),
+            "stop" => {
+                let _ = app.emit("kill-switch", ());
+            }
+            "settings" => {
+                show_window(app);
+                let _ = app.emit("open-settings", ());
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 fn main() {
     // Defaults from spec 6.7 / 6.6. Note: Alt+Space can clash with PowerToys Run.
     let toggle_bar = Shortcut::new(Some(Modifiers::ALT), Code::Space);
@@ -57,19 +132,13 @@ fn main() {
                     if shortcut == &kill_switch {
                         let _ = app.emit("kill-switch", ());
                     } else if shortcut == &toggle_bar {
-                        if let Some(window) = app.get_webview_window("main") {
-                            if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
-                                let _ = window.hide();
-                            } else {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                        }
+                        toggle_window(app);
                     }
                 })
                 .build(),
         )
         .setup(move |app| {
+            build_tray(app)?;
             let shortcuts = app.global_shortcut();
             if let Err(err) = shortcuts.register(toggle_bar) {
                 eprintln!("could not register command bar hotkey: {err}");
@@ -79,7 +148,16 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![core_connection])
+        // Closing the window keeps Jarvis running in the tray; Quit in the tray menu exits.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![core_connection, set_tray_status])
         .run(tauri::generate_context!())
         .expect("error while running Jarvis");
 }

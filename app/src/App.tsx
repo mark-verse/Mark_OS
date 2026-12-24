@@ -45,20 +45,28 @@ export default function App() {
     const offEvent = core.onEvent(apply);
     const offStatus = core.onStatus(setConnection);
     void core.start();
-    // Kill switch / Esc from Rust global shortcut handler.
-    let unlisten: (() => void) | undefined;
+    // The kill-switch hotkey and the tray menu (Stop, Settings) come from the Rust side.
+    const unlisteners: (() => void)[] = [];
     if ("__TAURI_INTERNALS__" in window) {
-      void import("@tauri-apps/api/event").then(({ listen }) =>
-        listen("kill-switch", () => core.send({ type: "cancel", payload: {} })).then((u) => (unlisten = u)),
-      );
+      void import("@tauri-apps/api/event").then(async ({ listen }) => {
+        unlisteners.push(await listen("kill-switch", () => core.send({ type: "cancel", payload: {} })));
+        unlisteners.push(await listen("open-settings", () => setTab("settings")));
+      });
     }
     return () => {
       offEvent();
       offStatus();
-      unlisten?.();
+      unlisteners.forEach((off) => off());
       core.stop();
     };
   }, [apply, setConnection]);
+
+  // Hovering the tray icon shows what JARVIS is doing.
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const status = connection === "connected" ? assistantState.replace("_", " ") : "core not connected";
+    void import("@tauri-apps/api/core").then(({ invoke }) => invoke("set_tray_status", { status }).catch(() => {}));
+  }, [assistantState, connection]);
 
   return (
     <main className="mx-auto flex h-screen max-w-3xl flex-col gap-4 p-6">
