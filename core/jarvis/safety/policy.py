@@ -114,7 +114,8 @@ class PolicyEngine:
                 tier = max(tier, RiskTier.CONSEQUENTIAL)
                 reasons.append("destination appeared after reading untrusted content")
 
-        if tool.private_data and tier < RiskTier.FORBIDDEN:
+        no_output = tool.name == "run_command" and bool(args.get("background"))  # nothing returns to the AI
+        if tool.private_data and tier < RiskTier.FORBIDDEN and not no_output:
             privacy = _privacy_reason(tool.private_data, ctx.ai_sharing)
             if privacy:
                 tier = max(tier, RiskTier.CONSEQUENTIAL)

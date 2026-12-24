@@ -29,9 +29,17 @@ class WindowsPlatform(Platform):
     def open_path(self, path: Path) -> None:
         os.startfile(str(path))  # type: ignore[attr-defined]  # Windows-only API
 
-    def shell_argv(self, command: str) -> list[str]:
-        # PowerShell without profile or interactive prompts; commands are policy-checked first.
+    def shell_argv(self, command: str, keep_open: bool = False) -> list[str]:
+        # PowerShell without a profile; commands are policy-checked first. Foreground runs allow no
+        # prompts. A background run's window stays open after the command ends, so errors stay readable.
+        if keep_open:
+            return ["powershell.exe", "-NoProfile", "-NoExit", "-Command", command]
         return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command]
+
+    def start_background(self, argv: list[str], cwd: str | None, env: dict[str, str]) -> int:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                creationflags=_NEW_CONSOLE | _NEW_PROCESS_GROUP)
+        return proc.pid
 
     def read_clipboard(self) -> str:
         script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"
@@ -96,6 +104,8 @@ class WindowsPlatform(Platform):
 
 
 _SW_RESTORE = 9
+_NEW_CONSOLE = 0x00000010  # CREATE_NEW_CONSOLE: its own window
+_NEW_PROCESS_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP: Ctrl+C in JARVIS's console doesn't reach it
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW: no console flash when a helper runs
 
 

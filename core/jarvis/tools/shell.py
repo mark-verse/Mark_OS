@@ -25,6 +25,8 @@ _SECRETISH = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", r
 class RunCommandInput(BaseModel):
     command: str = Field(description="The exact command to run (PowerShell on Windows)")
     cwd: str | None = Field(None, description="Absolute working directory inside allowed folders")
+    background: bool = Field(False, description="Start it in its own window and return at once, for dev "
+                             "servers and other programs that keep running")
 
 
 def scrubbed_env() -> dict[str, str]:
@@ -34,8 +36,17 @@ def scrubbed_env() -> dict[str, str]:
 
 def make_run_command(timeout_s: float = 60.0, output_limit: int = 20_000) -> ToolSpec:
     async def run_command(args: RunCommandInput) -> ToolResult:
+        platform = get_platform()
+        if args.background:
+            # Its own window, not tied to JARVIS: Stop and the kill switch leave it running (it was
+            # approved as a long-running program); the owner closes the window to end it.
+            pid = await asyncio.to_thread(platform.start_background,
+                                          platform.shell_argv(args.command, keep_open=True), args.cwd,
+                                          scrubbed_env())
+            return ToolResult(summary=f"Started in its own window (process id {pid}). It keeps running until "
+                                      "you close that window.", data={"pid": pid})
         proc = await asyncio.create_subprocess_exec(
-            *get_platform().shell_argv(args.command),
+            *platform.shell_argv(args.command),
             cwd=args.cwd, env=scrubbed_env(),
             stdin=asyncio.subprocess.DEVNULL,  # no interactive prompts
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,

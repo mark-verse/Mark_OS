@@ -20,8 +20,13 @@ class Platform(ABC):
         webbrowser.open(url)
 
     @abstractmethod
-    def shell_argv(self, command: str) -> list[str]:
-        """argv used to run an already policy-checked command without shell=True."""
+    def shell_argv(self, command: str, keep_open: bool = False) -> list[str]:
+        """argv used to run an already policy-checked command without shell=True. keep_open: the
+        command runs in its own window, which stays open after it ends so its output can be read."""
+
+    @abstractmethod
+    def start_background(self, argv: list[str], cwd: str | None, env: dict[str, str]) -> int:
+        """Start argv detached from JARVIS (in its own window on Windows). Returns the process id."""
 
     def read_clipboard(self) -> str:
         raise NotImplementedError("clipboard is not supported on this platform yet")
@@ -52,5 +57,10 @@ class GenericPlatform(Platform):
         opener = "open" if sys.platform == "darwin" else "xdg-open"
         subprocess.Popen([opener, str(path)])
 
-    def shell_argv(self, command: str) -> list[str]:
+    def shell_argv(self, command: str, keep_open: bool = False) -> list[str]:
         return ["/bin/sh", "-c", command]
+
+    def start_background(self, argv: list[str], cwd: str | None, env: dict[str, str]) -> int:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
+        return proc.pid
