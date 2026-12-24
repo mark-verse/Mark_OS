@@ -187,8 +187,10 @@ platform, so nothing real opens or speaks). The safety test suite passes 100%.
   JARVIS shows the answer and sources but not the suggestions yet.
 - Windows notifications appear under the name "Windows PowerShell": they borrow PowerShell's app
   id so they work without installing JARVIS. Packaging (Phase 8) gives JARVIS its own.
-- Spoken Tamil needs a Tamil voice installed in Windows (Settings, Time & language, Speech).
-  Without one, JARVIS says a short English line instead.
+- Spoken Tamil: JARVIS speaks with the classic Windows (SAPI) voices, and the Tamil voice that
+  Windows Settings installs is usually not one of them. So a Tamil reminder is said as a short
+  Tanglish line ("Ungalukku oru reminder irukku.") in an English voice, while the notification shows
+  the full Tamil text. Proper Tamil speech comes with the voice phase (Phase 4).
 - Reminder summaries from the reminder tools show times in UTC (quick-command replies use your
   local time).
 - Tray: mute mic and pause assistant come with voice (Phase 4). The window gives no notice the
