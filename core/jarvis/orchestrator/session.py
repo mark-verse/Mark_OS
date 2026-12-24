@@ -201,7 +201,7 @@ class Session:
         text, turn_id = event.payload.text, event.id
         try:
             await self.set_state(AssistantState.THINKING)
-            result, used_ai = await self._answer(text)
+            result, used_ai = await self._answer(text, turn_id)
             await self._send(ev.AssistantDelta(payload=ev.AssistantDeltaPayload(turn_id=turn_id,
                                                                                 text=result.text)))
             await self._send(ev.AssistantDone(payload=ev.AssistantDonePayload(
@@ -221,7 +221,7 @@ class Session:
 
     # -- answering -----------------------------------------------------------------------------------
 
-    async def _answer(self, text: str) -> tuple[TurnResult, bool]:
+    async def _answer(self, text: str, turn_id: str = "") -> tuple[TurnResult, bool]:
         """Returns the reply and whether it went to Gemini."""
         services = self._services
         now = services.clock()
@@ -234,7 +234,7 @@ class Session:
         if not key:
             return TurnResult(reply("no_key", detect_language(text)), "no_key", None, Usage(), 0.0), False
         agent = self._agent or self._build_agent(key)
-        return await agent.run_turn(text), True
+        return await agent.run_turn(text, turn_id), True
 
     def _build_agent(self, key: str) -> Agent:
         services = self._services

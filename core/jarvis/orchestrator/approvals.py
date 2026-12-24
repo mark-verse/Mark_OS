@@ -19,6 +19,8 @@ from jarvis.safety.redact import redact, redact_text
 from jarvis.server import events as ev
 from jarvis.tools.executor import ApprovalOutcome, ApprovalRequest
 
+MODEL_NOTE_LIMIT = 300
+
 
 def readback(request: ApprovalRequest) -> str:
     """One-line spoken confirmation, e.g. 'Run the command: npm run dev. Confirm?'."""
@@ -57,7 +59,8 @@ class ApprovalBroker:
         args: dict[str, Any] = redact(request.args)
         await self._send(ev.ApprovalRequested(payload=ev.ApprovalRequestedPayload(
             request_id=request_id, tool=request.tool, args=args,
-            reason=request.reason or "; ".join(request.gate.reasons),
+            reason="; ".join(request.gate.reasons),
+            model_note=redact_text(request.reason)[:MODEL_NOTE_LIMIT] if request.reason.strip() else None,
             risk_tier=int(request.gate.tier), untrusted_warning=request.gate.untrusted_warning,
             allow_always_option=request.gate.allow_always_option, timeout_s=self.timeout_s,
             readback=readback(request),

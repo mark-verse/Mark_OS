@@ -44,6 +44,9 @@ from jarvis.safety.tiers import Decision, RiskTier
 from jarvis.server.events import (
     Notification,
     NotificationPayload,
+    PlanStep,
+    PlanUpdated,
+    PlanUpdatedPayload,
     ToolFinished,
     ToolFinishedPayload,
     ToolStarted,
@@ -59,6 +62,8 @@ log = get_logger(__name__)
 Send = Callable[[BaseModel], Awaitable[None]]
 SetState = Callable[[AssistantState], Awaitable[None]]
 BUDGET_TOOL = "continue_past_budget"  # the approval card shown when a spending cap is reached
+PLAN_TOOL = "update_plan"  # shown as the plan checklist instead of a tool card
+_NOTE_LIMIT = 300  # characters of the model's own words shown on a card
 _DEFAULT_RETRY_S = 10.0
 _MAX_RETRY_S = 60.0
 _SUMMARY_LIMIT = 500
@@ -105,12 +110,14 @@ class Agent:
         self._system = build_system_prompt(config.assistant_name)
         self._tools = registry.definitions()
         self._history: list[list[Any]] = []  # one list of the model's own messages per kept turn
+        self._turn_id = ""
 
     @property
     def history_length(self) -> int:
         return len(self._history)
 
-    async def run_turn(self, text: str) -> TurnResult:
+    async def run_turn(self, text: str, turn_id: str = "") -> TurnResult:
+        self._turn_id = turn_id  # plan checklists name the turn they belong to
         lang = detect_language(text)
         stamped = stamp_user_text(redact_text(text), self._clock())
         route = choose_route(text, self._config.models, self._meter, self._key_type, lang=lang)
@@ -151,7 +158,8 @@ class Agent:
                 if calls_used > self._config.safety.max_tool_calls_per_request:
                     raise _Stop("max_tool_calls", reply("too_many_steps", lang))
                 await self._set_state(AssistantState.ACTING)
-                results = [await self._run_tool(call, ctx) for call in answer.tool_calls]
+                note = redact_text(answer.text.strip())[:_NOTE_LIMIT]  # what the model said it is doing
+                results = [await self._run_tool(call, ctx, note) for call in answer.tool_calls]
                 turn.append(self._model.tool_results_message(results))
         except _Stop as stop:
             self._keep_plain(stamped, stop.text)
@@ -196,17 +204,28 @@ class Agent:
                 log.warning("brain.model_error", model=route.model, error=str(err))
                 raise _Stop("model_error", reply("model_error", lang)) from err
 
-    async def _run_tool(self, call: ToolCall, ctx: RequestContext) -> ToolResultItem:
+    async def _run_tool(self, call: ToolCall, ctx: RequestContext, note: str = "") -> ToolResultItem:
+        if call.name == PLAN_TOOL:
+            return await self._run_plan(call, ctx)
         spec = self._registry.get(call.name)
         # Gemini may leave ids out; ours ("local-0") repeat between steps, so the UI gets a fresh one.
         ui_id = new_id() if call.id.startswith(LOCAL_ID_PREFIX) else call.id
         await self._send(ToolStarted(payload=ToolStartedPayload(
             tool_call_id=ui_id, tool=call.name, args=cast(dict[str, Any], redact(call.args)),
             risk_tier=int(spec.risk_tier) if spec else 0)))
-        result = await self._executor.execute(call.name, call.args, ctx)
+        result = await self._executor.execute(call.name, call.args, ctx, reason=note)
         await self._send(ToolFinished(payload=ToolFinishedPayload(
             tool_call_id=ui_id, status=result.status, summary=redact_text(result.summary)[:_SUMMARY_LIMIT],
-            undoable=bool(spec is not None and spec.reversible and result.status == "ok"))))
+            undoable=bool(spec is not None and spec.reversible and result.status == "ok"),
+            audit_id=result.tool_call_id)))
+        return ToolResultItem(call, redact_text(result.as_tool_result_text()), is_error=result.status != "ok")
+
+    async def _run_plan(self, call: ToolCall, ctx: RequestContext) -> ToolResultItem:
+        """The plan checklist: shown in the window as a checklist, not as a tool card."""
+        result = await self._executor.execute(call.name, call.args, ctx)
+        if result.status == "ok" and isinstance(result.data, dict):
+            steps = [PlanStep.model_validate(step) for step in result.data.get("steps", [])]
+            await self._send(PlanUpdated(payload=PlanUpdatedPayload(turn_id=self._turn_id, steps=steps)))
         return ToolResultItem(call, redact_text(result.as_tool_result_text()), is_error=result.status != "ok")
 
     # -- limits --------------------------------------------------------------------------------------
@@ -242,9 +261,9 @@ class Agent:
         period = over[0]
         spent, cap = self._spent_and_cap(period)
         reason = reply(f"budget_over_{period}", lang, spent=f"${spent:.2f}", cap=f"${cap:.2f}")
-        request = ApprovalRequest(
+        request = ApprovalRequest(  # no model note: this card is JARVIS's own question
             tool=BUDGET_TOOL, args={"period": period, "spent_usd": round(spent, 2), "cap_usd": cap},
-            gate=GateResult(Decision.ASK, RiskTier.CONSEQUENTIAL, [reason]), reason=reason)
+            gate=GateResult(Decision.ASK, RiskTier.CONSEQUENTIAL, [reason]), reason="")
         try:
             outcome = await asyncio.wait_for(self._confirm(request),
                                              timeout=self._config.safety.approval_timeout_s)

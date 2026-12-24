@@ -4,6 +4,7 @@ import asyncio
 
 from pydantic import BaseModel
 
+from jarvis.brain.agent import BUDGET_TOOL
 from jarvis.orchestrator.approvals import ApprovalBroker, readback
 from jarvis.safety.policy import GateResult
 from jarvis.safety.tiers import Decision, RiskTier
@@ -90,3 +91,34 @@ async def test_broker_sends_preview() -> None:
     assert "-old line" in preview and "+new line" in preview and "hunter2" not in preview
     broker.cancel_all()
     assert (await task).choice == "deny"
+
+
+async def _card(request: ApprovalRequest) -> ev.ApprovalRequested:
+    sent: list[BaseModel] = []
+
+    async def send(event: BaseModel) -> None:
+        sent.append(event)
+
+    broker = ApprovalBroker(send)
+    task = asyncio.create_task(broker.request(request))
+    await asyncio.sleep(0)
+    broker.cancel_all()
+    await task
+    card = sent[0]
+    assert isinstance(card, ev.ApprovalRequested)
+    return card
+
+
+async def test_card_shows_the_policy_reasons_and_the_model_note() -> None:
+    gate = GateResult(Decision.ASK, RiskTier.CONSEQUENTIAL, ["moves items to the Recycle Bin"])
+    note = "Clearing old files as you asked."
+    card = await _card(ApprovalRequest("delete", {"paths": ["a.txt"]}, gate, note))
+    assert card.payload.reason == "moves items to the Recycle Bin"
+    assert card.payload.model_note == "Clearing old files as you asked."
+
+
+async def test_budget_card_has_no_model_note() -> None:
+    cap = "You have used $1.00 of your $1.00 daily budget."
+    gate = GateResult(Decision.ASK, RiskTier.CONSEQUENTIAL, [cap])
+    card = await _card(ApprovalRequest(BUDGET_TOOL, {"period": "day"}, gate, ""))
+    assert card.payload.model_note is None and card.payload.reason.startswith("You have used $1.00")

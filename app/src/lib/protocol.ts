@@ -11,6 +11,7 @@ export interface ApprovalRequestedPayload {
   tool: string;
   args: Record<string, unknown>;
   reason: string;
+  model_note?: string | null;
   risk_tier: number;
   untrusted_warning: boolean;
   allow_always_option: boolean;
@@ -196,6 +197,7 @@ export interface ToolFinishedPayload {
   status: "ok" | "error" | "denied" | "blocked" | "cancelled";
   summary: string;
   undoable?: boolean;
+  audit_id?: string | null;
 }
 
 export interface ToolStarted {

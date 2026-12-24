@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from jarvis.audit.log import AuditLog
 from jarvis.audit.undo import UndoJournal
-from jarvis.brain.agent import Agent
+from jarvis.brain.agent import BUDGET_TOOL, Agent
 from jarvis.brain.replies import reply
 from jarvis.brain.types import (
     AuthError,
@@ -287,7 +287,7 @@ async def test_budget_over_asks_and_stops_on_deny(harness: HarnessFactory) -> No
     assert r.stop_reason == "budget" and h.model.calls == [] and r.text == reply("budget_declined", "en")
     card = h.approvals[0]
     assert card.tool == "continue_past_budget" and card.args["period"] == "month"
-    assert "$11.25" in card.reason and "$10.00" in card.reason
+    assert "$11.25" in card.gate.reasons[0] and "$10.00" in card.gate.reasons[0] and card.reason == ""
     # "No" holds for the rest of the period: no second card, no model call.
     assert (await h.agent.run_turn("please")).stop_reason == "budget" and len(h.approvals) == 1
 
@@ -364,3 +364,53 @@ async def test_unanswered_budget_card_asks_again_next_time(harness: HarnessFacto
     assert r.stop_reason == "budget" and h.model.calls == [] and not h.meter.overage_declined("month")
     await h.agent.run_turn("hi again")
     assert len(h.approvals) == 2  # asked again, not switched off for the rest of the month
+
+
+# -- the model's note on cards, audit ids, the plan checklist ---------------------------------------------
+
+FAKE_KEY = "AIzaSy" + "x" * 33
+
+
+def _noted(text: str, *calls: ToolCall) -> ModelReply:
+    return ModelReply(text=text, tool_calls=list(calls), usage=Usage(100, 0, 10),
+                      message={"role": "model", "calls": [(c.id, c.name) for c in calls]},
+                      finish_reason="tool_calls")
+
+
+async def test_model_note_reaches_the_card(harness: HarnessFactory, tmp_path: Path) -> None:
+    doomed = tmp_path / "old.txt"
+    doomed.write_text("x")
+    call = ToolCall("c1", "delete", {"paths": [str(doomed)]})
+    note = f"Clearing old.txt as you asked. {FAKE_KEY} " + "more words " * 60
+    h = harness("free", [_noted(note, call), text_reply("Done.")])
+    await h.agent.run_turn("clear my old files")
+    reason = h.approvals[0].reason
+    assert reason.startswith("Clearing old.txt as you asked.")
+    assert FAKE_KEY not in reason and len(reason) <= 300  # redacted and capped
+
+
+async def test_budget_card_has_no_model_note(harness: HarnessFactory) -> None:
+    h = harness("paid", [text_reply("Hi!")])
+    h.meter.record(FL, "paid", Usage(input_tokens=50_000_000, output_tokens=5_000_000))
+    await h.agent.run_turn("hello")
+    assert h.approvals[0].tool == BUDGET_TOOL and h.approvals[0].reason == ""
+    assert h.approvals[0].gate.reasons  # the card still says why: the policy reason names the cap
+
+
+async def test_tool_finished_carries_the_audit_id(harness: HarnessFactory, tmp_path: Path) -> None:
+    listing = ToolCall("c1", "list_dir", {"path": str(tmp_path)})
+    h = harness("free", [tool_reply(listing), text_reply("Nothing much.")])
+    await h.agent.run_turn("what's in my folder")
+    finished = [e for e in h.events if e.type == "tool_finished"]
+    rows = h.meter._conn.execute("SELECT id FROM tool_calls WHERE tool = 'list_dir'").fetchall()
+    assert [e.payload.audit_id for e in finished] == [rows[0][0]]
+
+
+async def test_update_plan_sends_plan_updated(harness: HarnessFactory) -> None:
+    steps = [{"text": "Find the report", "status": "done"}, {"text": "Summarize it", "status": "active"},
+             {"text": "Email the summary", "status": "pending"}]
+    h = harness("free", [tool_reply(ToolCall("c1", "update_plan", {"steps": steps})), text_reply("On it.")])
+    await h.agent.run_turn("summarize the report and email it", turn_id="t1")
+    plans = [e for e in h.events if e.type == "plan_updated"]
+    assert [(p.payload.turn_id, [s.model_dump() for s in p.payload.steps]) for p in plans] == [("t1", steps)]
+    assert not [e for e in h.events if e.type == "tool_started"]  # the checklist replaces a tool card

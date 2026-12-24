@@ -211,6 +211,7 @@ class ToolFinishedPayload(BaseModel):
     status: Literal["ok", "error", "denied", "blocked", "cancelled"]
     summary: str
     undoable: bool = False
+    audit_id: str | None = None  # the activity log id of this call, used by its undo button
 
 
 class ToolFinished(_Event):
@@ -222,7 +223,8 @@ class ApprovalRequestedPayload(BaseModel):
     request_id: str
     tool: str
     args: dict[str, Any]
-    reason: str
+    reason: str  # why the policy asks (never the AI's words)
+    model_note: str | None = None  # what the AI said it is doing, shown apart and labelled as the AI's
     risk_tier: int
     untrusted_warning: bool
     allow_always_option: bool
