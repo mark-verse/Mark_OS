@@ -17,10 +17,13 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ValidationError
 
 from jarvis import __version__, secrets
+from jarvis.brain.language import detect_language
+from jarvis.brain.replies import reply
 from jarvis.brain.services import BrainServices, ModelFactory
 from jarvis.config import JarvisConfig, data_dir
 from jarvis.logging_setup import get_logger
 from jarvis.orchestrator.session import Session
+from jarvis.platform import get_platform
 from jarvis.scheduler.reminders import ReminderScheduler
 from jarvis.server import events as ev
 from jarvis.storage.db import open_database
@@ -46,7 +49,21 @@ def create_app(config: JarvisConfig, token: str, *, db_path: Path | None = None,
                 log.warning("notify_failed")
         return delivered
 
-    reminders = ReminderScheduler(conn, notify)
+    async def alert(text: str) -> bool:
+        """A Windows notification, then the reminder said aloud (as configured). True if either worked."""
+        lang = detect_language(text)
+        shown = False
+        if config.reminders.os_notification:
+            title = reply("reminder_title", lang)
+            shown = await asyncio.to_thread(get_platform().show_notification, title, text)
+        spoken = False
+        if config.reminders.speak:
+            line = reply("reminder_alert", lang, text=text)
+            services.speaker.say(line, reply("reminder_alert_fallback", lang))
+            spoken = services.speaker.speaking
+        return shown or spoken
+
+    reminders = ReminderScheduler(conn, notify, alert=alert)
 
     async def deliver_due_reminders() -> None:
         try:

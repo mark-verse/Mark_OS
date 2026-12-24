@@ -42,6 +42,23 @@ _REPLIES: dict[str, dict[Lang, str]] = {
         "ta": "செயல்தவிர்க்க எதுவும் இல்லை.",
         "tanglish": "Undo panna onnum illa.",
     },
+    # Reminder alerts outside the window: the notification title, the spoken line, and what is said when
+    # no installed voice can say the reminder (Tamil users get a Tanglish line an English voice can read).
+    "reminder_title": {
+        "en": "Reminder",
+        "ta": "நினைவூட்டல்",
+        "tanglish": "Reminder",
+    },
+    "reminder_alert": {
+        "en": "Reminder: {text}",
+        "ta": "நினைவூட்டல்: {text}",
+        "tanglish": "Reminder: {text}",
+    },
+    "reminder_alert_fallback": {
+        "en": "You have a reminder.",
+        "ta": "Ungalukku oru reminder irukku.",
+        "tanglish": "Ungalukku oru reminder irukku.",
+    },
     "bad_key": {
         "en": "Google didn't accept the Gemini key. Please check it in Settings.",
         "ta": "Google இந்த Gemini key-ஐ ஏற்கவில்லை. Settings-இல் சரிபார்க்கவும்.",

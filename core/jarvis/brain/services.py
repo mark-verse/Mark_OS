@@ -1,10 +1,11 @@
-"""What every window's brain shares for the life of the core: config, database, tools, usage meter."""
+"""What every window's brain shares for the life of the core: config, database, tools, usage meter,
+speaker."""
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from jarvis.brain.agent import local_now
@@ -16,6 +17,7 @@ from jarvis.config import JarvisConfig
 from jarvis.storage.settings import AppSettings, KeyType
 from jarvis.tools.catalog import build_registry
 from jarvis.tools.registry import ToolRegistry
+from jarvis.voice.speaker import Speaker
 
 ModelFactory = Callable[[str, KeyType], ChatModel]  # (API key, key type) -> a ready model client
 
@@ -29,6 +31,7 @@ class BrainServices:
     meter: UsageMeter
     model_factory: ModelFactory
     clock: Callable[[], datetime] = local_now
+    speaker: Speaker = field(default_factory=Speaker)  # spoken alerts; Stop and the kill switch silence it
 
     @classmethod
     def create(cls, config: JarvisConfig, conn: sqlite3.Connection, model_factory: ModelFactory | None = None,

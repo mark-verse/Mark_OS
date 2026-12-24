@@ -138,6 +138,100 @@ _REMIND_TAMIL = _each(
 _MAX_MINUTES = 7 * 24 * 60  # a week; anything further goes to the AI
 _HOUR_UNITS = re.compile(r"hour|hr|mani|மணி", re.IGNORECASE)
 
+# -- set a reminder at a clock time ("at 7 pm", "tomorrow at 9 am", "saayangaalam 7 manikku", "மாலை 7 மணிக்கு")
+
+_TO = r"(?:to|that|about)"
+_CLOCK_EN = r"(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?(?: ?(?P<mer>a\.?m\.?|p\.?m\.?))?(?: o'?clock)?"
+_DAY_EN = r"(?P<day>today|tomorrow|tonight)"
+_AT_EN = _each(
+    rf"remind me {_TO} (?P<text>.+?) (?:{_DAY_EN} )?at {_CLOCK_EN}",
+    rf"remind me {_TO} (?P<text>.+?) at {_CLOCK_EN} {_DAY_EN}",
+    rf"remind me (?:{_DAY_EN} )?at {_CLOCK_EN} {_TO} (?P<text>.+)",
+    rf"remind me at {_CLOCK_EN} {_DAY_EN} {_TO} (?P<text>.+)",
+    rf"(?:{_DAY_EN} )?at {_CLOCK_EN},? remind me {_TO} (?P<text>.+)",
+    rf"at {_CLOCK_EN} {_DAY_EN},? remind me {_TO} (?P<text>.+)",
+)
+_DAY_TANGLISH = r"(?P<day>naalaikku|naalaiku|nalaikku|nalaiku|naalai|naale|inniku|innaikku|innaiku|indru)"
+_PART_TANGLISH = (r"(?P<part>kaalaila|kalaila|kaalai|kalai|madhiyam|mathiyam|saayangaalam|sayangalam|"
+                  r"saayankaalam|maalai|raathiri|rathiri|raathri|iravu)")
+_AT_TANGLISH = _each(
+    rf"(?:{_DAY_TANGLISH} )?(?:{_PART_TANGLISH} )?(?P<h>\d{{1,2}})(?:[:.](?P<m>\d{{2}}))?"
+    r"(?: ?(?P<mer>am|pm))? ?(?:manikku|mani ku|maniku|manikki|ku) (?P<text>.+?) (?:nu |apdinu )?"
+    r"remind (?:pannu|pannunga|panni vidu|panna sollu)",
+)
+_DAY_TAMIL = r"(?P<day>நாளைக்கு|நாளை|இன்றைக்கு|இன்னைக்கு|இன்று)"
+_PART_TAMIL = r"(?P<part>காலை|மதியம்|மாலை|சாயங்காலம்|இரவு|ராத்திரி)"
+_AT_TAMIL = _each(
+    rf"(?:{_DAY_TAMIL} )?(?:{_PART_TAMIL} )?(?P<h>\d{{1,2}})(?:[:.](?P<m>\d{{2}}))? ?மணிக்கு (?P<text>.+?) "
+    r"(?:என்று )?நினைவூட்டு(?:ங்கள்|வும்)?",
+)
+_DAY_WORDS = {word: "tomorrow" for word in ("tomorrow", "naalaikku", "naalaiku", "nalaikku", "nalaiku",
+                                            "naalai", "naale", "நாளைக்கு", "நாளை")}
+_DAY_WORDS |= {word: "today" for word in ("today", "inniku", "innaikku", "innaiku", "indru", "இன்றைக்கு",
+                                          "இன்னைக்கு", "இன்று")}
+# Parts of the day said instead of am or pm. Night: 12 is midnight, 1 to 4 the small hours, 5 to 11 evening.
+_PART_MERIDIEM = {word: "am" for word in ("kaalaila", "kalaila", "kaalai", "kalai", "காலை")}
+_PART_MERIDIEM |= {word: "pm" for word in ("madhiyam", "mathiyam", "saayangaalam", "sayangalam",
+                                           "saayankaalam", "maalai", "மதியம்", "மாலை", "சாயங்காலம்")}
+_PART_MERIDIEM |= {word: "night" for word in ("raathiri", "rathiri", "raathri", "iravu", "இரவு", "ராத்திரி")}
+
+
+def _clock_hours(hour: int, meridiem: str | None) -> list[int] | None:
+    """The 24-hour clock hours a spoken hour can mean, earliest in the day first; None if impossible."""
+    if meridiem is None:
+        if not 0 <= hour <= 23:
+            return None
+        if hour == 0 or hour > 12:
+            return [hour]
+        return [0, 12] if hour == 12 else [hour, hour + 12]
+    if not 1 <= hour <= 12:
+        return None
+    if meridiem == "am":
+        return [0 if hour == 12 else hour]
+    if meridiem == "pm":
+        return [12 if hour == 12 else hour + 12]
+    if hour == 12:  # night
+        return [0]
+    return [hour] if hour <= 4 else [hour + 12]
+
+
+def next_clock_time(now: datetime, hour: int, minute: int, meridiem: str | None,
+                    day: str | None) -> datetime | None:
+    """When "at <hour>:<minute> <meridiem>" next comes round after now, in now's time zone.
+
+    12 am is midnight and 12 pm is noon. With no meridiem the hour means whichever of its morning or
+    evening times comes first (24-hour hours mean themselves). A time already past today means tomorrow,
+    unless day is "today" (then None). meridiem: "am", "pm", "night" or None; day: "today", "tomorrow"
+    or None.
+    """
+    hours = _clock_hours(hour, meridiem)
+    if hours is None or not 0 <= minute <= 59:
+        return None
+    start = now.replace(second=0, microsecond=0)
+    days = {"today": [0], "tomorrow": [1]}.get(day or "", [0, 1])
+    for offset in days:
+        date = start + timedelta(days=offset)
+        for clock_hour in hours:
+            candidate = date.replace(hour=clock_hour, minute=minute)
+            if candidate > now:
+                return candidate
+    return None
+
+
+def _clock_reminder(match: re.Match[str], now: datetime) -> dict[str, Any] | None:
+    groups = match.groupdict()
+    what = (groups.get("text") or "").strip()
+    raw_day = (groups.get("day") or "").lower()
+    mer = (groups.get("mer") or "").replace(".", "").lower() or None
+    meridiem = mer or _PART_MERIDIEM.get((groups.get("part") or "").lower())
+    day = _DAY_WORDS.get(raw_day)
+    if raw_day == "tonight":
+        day, meridiem = None, meridiem or "night"
+    due = next_clock_time(now, int(groups["h"]), int(groups.get("m") or 0), meridiem, day)
+    if due is None or not what:
+        return None
+    return {"text": what, "due_at": due.isoformat()}
+
 
 def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip()).rstrip("?.!").strip()
@@ -153,6 +247,7 @@ def _as_url(raw: str) -> str | None:
 
 
 def _reminder(text: str, now: datetime) -> dict[str, Any] | None:
+    local_now = now if now.tzinfo is not None else now.astimezone()
     for patterns in (_REMIND_EN, _REMIND_TANGLISH, _REMIND_TAMIL):
         match = _first(patterns, text)
         if match is None:
@@ -162,9 +257,12 @@ def _reminder(text: str, now: datetime) -> dict[str, Any] | None:
         what = match.group("text").strip()
         if not 1 <= minutes <= _MAX_MINUTES or not what:
             return None
-        local_now = now if now.tzinfo is not None else now.astimezone()
         due = (local_now + timedelta(minutes=minutes)).replace(microsecond=0)
         return {"text": what, "due_at": due.isoformat()}
+    for patterns in (_AT_EN, _AT_TANGLISH, _AT_TAMIL):
+        match = _first(patterns, text)
+        if match is not None:
+            return _clock_reminder(match, local_now)
     return None
 
 

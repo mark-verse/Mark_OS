@@ -1,6 +1,8 @@
 """Reminder alerts: a background loop that sends due reminders to every open JARVIS window (spec 7.10).
 
-If no window is connected, a due reminder stays pending and fires when one connects.
+Each due reminder also goes to the alert (a Windows notification and a spoken line, as configured). A
+reminder is done once a window got it or the alert worked; otherwise it stays pending and fires when a
+window connects.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from jarvis.logging_setup import get_logger
 log = get_logger(__name__)
 
 Notify = Callable[[str, str], Awaitable[int]]  # (title, body) -> how many windows got it
+Alert = Callable[[str], Awaitable[bool]]  # reminder text -> whether the owner was alerted outside a window
 
 
 def utc_now() -> datetime:
@@ -30,10 +33,11 @@ def _due(text: str) -> datetime | None:
 
 
 class ReminderScheduler:
-    def __init__(self, conn: sqlite3.Connection, notify: Notify, *,
+    def __init__(self, conn: sqlite3.Connection, notify: Notify, *, alert: Alert | None = None,
                  clock: Callable[[], datetime] = utc_now, interval_s: float = 15.0) -> None:
         self._conn = conn
         self._notify = notify
+        self._alert = alert
         self._clock = clock
         self._interval_s = interval_s
         self._lock = asyncio.Lock()  # a check on connect may overlap the timed one
@@ -56,10 +60,20 @@ class ReminderScheduler:
 
         fired = 0
         for _, reminder_id, text in sorted(due):
-            if await self._notify("Reminder", text) > 0:
+            delivered = await self._notify("Reminder", text) > 0
+            if await self._alerted(text) or delivered:
                 self._set_status(reminder_id, "fired")
                 fired += 1
         return fired
+
+    async def _alerted(self, text: str) -> bool:
+        if self._alert is None:
+            return False
+        try:
+            return await self._alert(text)
+        except Exception:  # noqa: BLE001 - a broken notification must not lose the reminder
+            log.exception("reminder.alert_failed")
+            return False
 
     async def run(self) -> None:
         while True:

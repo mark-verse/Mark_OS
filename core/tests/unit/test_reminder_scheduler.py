@@ -132,3 +132,42 @@ async def test_overlapping_checks_send_a_reminder_once(conn: sqlite3.Connection)
 
     s = ReminderScheduler(conn, slow)
     assert sum(await asyncio.gather(s.fire_due(), s.fire_due())) == 1 and got == ["call amma"]
+
+
+class Alerts:
+    def __init__(self, works: bool) -> None:
+        self.works = works
+        self.got: list[str] = []
+
+    async def alert(self, text: str) -> bool:
+        self.got.append(text)
+        return self.works
+
+
+async def test_reminder_fires_without_a_window_when_the_alert_works(conn: sqlite3.Connection) -> None:
+    reminder_id = add(conn, "call Mom", minutes=-1)
+    alerts = Alerts(works=True)
+    scheduler = ReminderScheduler(conn, Notes(windows=0).notify, alert=alerts.alert)
+    assert await scheduler.fire_due() == 1
+    assert alerts.got == ["call Mom"]
+    assert conn.execute("SELECT status FROM reminders WHERE id = ?", (reminder_id,)).fetchone()[0] == "fired"
+
+
+async def test_reminder_stays_pending_when_nothing_delivered(conn: sqlite3.Connection) -> None:
+    reminder_id = add(conn, "call Mom", minutes=-1)
+    scheduler = ReminderScheduler(conn, Notes(windows=0).notify, alert=Alerts(works=False).alert)
+    assert await scheduler.fire_due() == 0
+    status = conn.execute("SELECT status FROM reminders WHERE id = ?", (reminder_id,)).fetchone()[0]
+    assert status == "pending"
+
+
+async def test_a_failing_alert_does_not_lose_the_reminder(conn: sqlite3.Connection) -> None:
+    reminder_id = add(conn, "call Mom", minutes=-1)
+
+    async def broken(text: str) -> bool:
+        raise OSError("no notifications here")
+
+    notes = Notes(windows=1)
+    assert await ReminderScheduler(conn, notes.notify, alert=broken).fire_due() == 1  # the window got it
+    assert conn.execute("SELECT status FROM reminders WHERE id = ?", (reminder_id,)).fetchone()[0] == "fired"
+

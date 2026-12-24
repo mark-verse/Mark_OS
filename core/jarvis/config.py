@@ -161,6 +161,11 @@ class AppsConfig(BaseModel):
         return cleaned
 
 
+class RemindersConfig(BaseModel):
+    os_notification: bool = True  # also show due reminders as Windows notifications
+    speak: bool = True  # and say them aloud
+
+
 class JarvisConfig(BaseModel):
     assistant_name: str = "Jarvis"
     models: ModelsConfig = Field(default_factory=ModelsConfig)
@@ -171,6 +176,7 @@ class JarvisConfig(BaseModel):
     hotkeys: HotkeysConfig = Field(default_factory=HotkeysConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     apps: AppsConfig = Field(default_factory=AppsConfig)
+    reminders: RemindersConfig = Field(default_factory=RemindersConfig)
 
     def resolved_allowed_roots(self) -> list[Path]:
         roots = [Path(p).expanduser() for p in self.safety.allowed_roots]

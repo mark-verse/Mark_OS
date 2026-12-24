@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import os
 import shutil
 import subprocess
@@ -54,6 +56,30 @@ class WindowsPlatform(Platform):
         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
                        input=text.encode("utf-8"), capture_output=True, timeout=10, check=True)
 
+    # -- alerts: a toast and speech through Windows PowerShell 5.1 (text on stdin, never in argv) -------
+
+    def show_notification(self, title: str, body: str) -> bool:
+        payload = json.dumps({"title": title, "body": body}).encode("ascii")  # \u escapes keep it ASCII
+        try:
+            done = subprocess.run(_powershell(_TOAST_SCRIPT), input=payload, capture_output=True, timeout=15,
+                                  creationflags=_NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0
+
+    def speak(self, text: str, fallback: str) -> subprocess.Popen[bytes] | None:
+        payload = json.dumps({"text": text, "fallback": fallback}).encode("ascii")
+        try:
+            proc = subprocess.Popen(_powershell(_SPEAK_SCRIPT), stdin=subprocess.PIPE,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=_NO_WINDOW)
+        except OSError:
+            return None
+        assert proc.stdin is not None
+        proc.stdin.write(payload)
+        proc.stdin.close()
+        return proc
+
     # -- apps (ShellExecute, never cmd.exe) -----------------------------------------------------------
 
     def open_app(self, name: str, path: Path | None, extra: Mapping[str, str]) -> str:
@@ -104,6 +130,42 @@ class WindowsPlatform(Platform):
 
 
 _SW_RESTORE = 9
+
+# Scripts are constants passed with -EncodedCommand (no quoting issues); the text arrives as JSON on stdin.
+# The toast uses PowerShell's own app id, which works without installing JARVIS.
+_TOAST_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$data = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+$kind = [Windows.UI.Notifications.ToastTemplateType]::ToastText02
+$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent($kind)
+$lines = $xml.GetElementsByTagName('text')
+$null = $lines.Item(0).AppendChild($xml.CreateTextNode([string]$data.title))
+$null = $lines.Item(1).AppendChild($xml.CreateTextNode([string]$data.body))
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($toast)
+"""  # noqa: E501 - WinRT type names can't be split across lines
+# Tamil text is said with a Tamil voice when one is installed, otherwise the fallback line is said.
+_SPEAK_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$data = [Console]::In.ReadToEnd() | ConvertFrom-Json
+Add-Type -AssemblyName System.Speech
+$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$text = [string]$data.text
+if ($text -match '[\u0B80-\u0BFF]') {
+    $voices = $voice.GetInstalledVoices() | Where-Object { $_.Enabled }
+    $tamil = $voices | Where-Object { $_.VoiceInfo.Culture.Name -like 'ta*' } | Select-Object -First 1
+    if ($tamil) { $voice.SelectVoice($tamil.VoiceInfo.Name) } else { $text = [string]$data.fallback }
+}
+$voice.Speak($text)
+"""
+
+
+def _powershell(script: str) -> list[str]:
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
 _NEW_CONSOLE = 0x00000010  # CREATE_NEW_CONSOLE: its own window
 _NEW_PROCESS_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP: Ctrl+C in JARVIS's console doesn't reach it
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW: no console flash when a helper runs

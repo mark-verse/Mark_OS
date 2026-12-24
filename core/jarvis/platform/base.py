@@ -46,6 +46,17 @@ class Platform(ABC):
         """Ask an app to close the way its close button would (it may ask to save)."""
         raise NotImplementedError(_WINDOWS_ONLY)
 
+    # -- alerts (reminders) ------------------------------------------------------------------------------
+
+    def show_notification(self, title: str, body: str) -> bool:
+        """Show a system notification. Returns False where that is not available."""
+        return False
+
+    def speak(self, text: str, fallback: str) -> subprocess.Popen[bytes] | None:
+        """Start saying text aloud (fallback when no voice can say it). Returns the speech process to stop
+        it with, or None where speech is not available."""
+        return None
+
 
 _WINDOWS_ONLY = "Opening, switching to and closing apps works on Windows only for now."
 

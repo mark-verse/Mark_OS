@@ -10,7 +10,7 @@ import pytest
 
 from jarvis.audit.log import AuditLog
 from jarvis.audit.undo import UndoJournal
-from jarvis.brain.quick import match_quick, run_quick
+from jarvis.brain.quick import match_quick, next_clock_time, run_quick
 from jarvis.brain.replies import format_time
 from jarvis.config import JarvisConfig
 from jarvis.safety.path_guard import PathGuard
@@ -197,3 +197,68 @@ async def test_undo_quick_reply(executor_with_db: ToolExecutor, conn: sqlite3.Co
     answer = await run_quick(undo, executor_with_db, "adha undo pannu", now)
     assert answer.startswith("Seri, adha undo panniten") and "Reminder cancelled." in answer
     assert conn.execute("SELECT status FROM reminders").fetchone()[0] == "cancelled"
+
+
+# -- reminders at a clock time ----------------------------------------------------------------------------
+
+CLOCK_NOW = datetime(2026, 12, 23, 15, 0, tzinfo=IST)
+
+
+@pytest.mark.parametrize(("text", "lang", "reminder", "due"), [
+    ("remind me to call Mom at 7 pm", "en", "call Mom", "2026-12-23T19:00:00+05:30"),
+    ("at 7:30 am remind me to take tablets", "en", "take tablets", "2026-12-24T07:30:00+05:30"),
+    ("remind me to pay rent tomorrow at 9 am", "en", "pay rent", "2026-12-24T09:00:00+05:30"),
+    ("remind me to pay rent at 9 am tomorrow", "en", "pay rent", "2026-12-24T09:00:00+05:30"),
+    ("remind me to stretch at 7", "en", "stretch", "2026-12-23T19:00:00+05:30"),
+    ("remind me to sleep at 12 am", "en", "sleep", "2026-12-24T00:00:00+05:30"),
+    ("remind me at 12 pm to eat", "en", "eat", "2026-12-24T12:00:00+05:30"),
+    ("Remind me at 6.45pm to leave.", "en", "leave", "2026-12-23T18:45:00+05:30"),
+    ("remind me at 19:30 to watch the match", "en", "watch the match", "2026-12-23T19:30:00+05:30"),
+    ("tomorrow at 8 a.m. remind me to water the plants", "en", "water the plants",
+     "2026-12-24T08:00:00+05:30"),
+    ("saayangaalam 7 manikku Amma ku call pannanum nu remind pannu", "tanglish", "Amma ku call pannanum",
+     "2026-12-23T19:00:00+05:30"),
+    ("naalaikku kaalai 9 manikku rent kattanum nu remind pannu", "tanglish", "rent kattanum",
+     "2026-12-24T09:00:00+05:30"),
+    ("மாலை 7 மணிக்கு அம்மாவை அழைக்க நினைவூட்டு", "ta", "அம்மாவை அழைக்க", "2026-12-23T19:00:00+05:30"),
+    ("நாளை காலை 9 மணிக்கு வாடகை கட்ட நினைவூட்டு", "ta", "வாடகை கட்ட", "2026-12-24T09:00:00+05:30"),
+])
+def test_clock_time_reminders(text: str, lang: str, reminder: str, due: str) -> None:
+    m = match_quick(text, CLOCK_NOW)
+    assert m is not None
+    assert (m.intent, m.lang, m.args) == ("create_reminder", lang, {"text": reminder, "due_at": due})
+
+
+def test_a_clock_time_that_has_passed_today_means_tomorrow() -> None:
+    evening = CLOCK_NOW.replace(hour=20)
+    m = match_quick("remind me to call Mom at 7 pm", evening)
+    assert m is not None and m.args["due_at"] == "2026-12-24T19:00:00+05:30"
+    later = match_quick("remind me to stretch at 7", evening)  # no am or pm: the next time 7 comes round
+    assert later is not None and later.args["due_at"] == "2026-12-24T07:00:00+05:30"
+
+
+@pytest.mark.parametrize("text", ["remind me at 13 pm to x", "remind me at 0 am to x",
+                                  "remind me at 7:75 pm to x", "remind me to x at 25",
+                                  "remind me to look at 3 files", "remind me to call at"])
+def test_impossible_clock_times_go_to_the_ai(text: str) -> None:
+    assert match_quick(text, CLOCK_NOW) is None
+
+
+@pytest.mark.parametrize(("hour", "minute", "meridiem", "day", "expected"), [
+    (12, 0, "am", None, "2026-12-24T00:00"),
+    (12, 0, "pm", None, "2026-12-24T12:00"),
+    (12, 0, None, None, "2026-12-24T00:00"),  # 12 with no am or pm: midnight comes round first
+    (3, 0, "pm", None, "2026-12-24T15:00"),  # it is 3 pm now, so the next 3 pm is tomorrow
+    (7, 0, None, "tomorrow", "2026-12-24T07:00"),
+    (7, 0, "am", "today", None),  # already past today
+    (10, 0, "night", None, "2026-12-23T22:00"),
+    (12, 0, "night", None, "2026-12-24T00:00"),
+    (2, 0, "night", None, "2026-12-24T02:00"),
+    (13, 0, "pm", None, None),
+    (7, 60, "pm", None, None),
+])
+def test_next_clock_time(hour: int, minute: int, meridiem: str | None, day: str | None,
+                         expected: str | None) -> None:
+    due = next_clock_time(CLOCK_NOW, hour, minute, meridiem, day)
+    assert (due.isoformat(timespec="minutes")[:16] if due else None) == expected
+
