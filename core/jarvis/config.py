@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Literal
 
 from platformdirs import user_data_dir
@@ -141,6 +141,23 @@ class VoiceConfig(BaseModel):
     save_debug_audio: bool = False
 
 
+class AppsConfig(BaseModel):
+    """Extra apps for open_app and close_app: spoken name -> absolute path of its .exe (Windows)."""
+
+    extra: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("extra")
+    @classmethod
+    def _absolute_exes(cls, value: dict[str, str]) -> dict[str, str]:
+        cleaned: dict[str, str] = {}
+        for name, path in value.items():
+            win = PureWindowsPath(path)
+            if not (win.is_absolute() and win.suffix.lower() == ".exe"):
+                raise ValueError(f"apps.extra[{name!r}] must be the full path of an .exe file")
+            cleaned[name.strip().lower()] = path
+        return cleaned
+
+
 class JarvisConfig(BaseModel):
     assistant_name: str = "Jarvis"
     models: ModelsConfig = Field(default_factory=ModelsConfig)
@@ -150,6 +167,7 @@ class JarvisConfig(BaseModel):
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     hotkeys: HotkeysConfig = Field(default_factory=HotkeysConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
+    apps: AppsConfig = Field(default_factory=AppsConfig)
 
     def resolved_allowed_roots(self) -> list[Path]:
         roots = [Path(p).expanduser() for p in self.safety.allowed_roots]

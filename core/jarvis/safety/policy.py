@@ -92,7 +92,7 @@ class PolicyEngine:
                 reasons.append(f"{key}: one of your allowed folders cannot itself be moved, renamed or "
                                "deleted")
 
-        if tool.name == "open_file" and tier < RiskTier.CONSEQUENTIAL:
+        if tool.name in {"open_file", "open_app"} and tier < RiskTier.CONSEQUENTIAL:
             suffix = "." + str(args.get("path", "")).rsplit(".", 1)[-1].lower() if "." in str(
                 args.get("path", "")) else ""
             if suffix in _EXECUTABLE_SUFFIXES:

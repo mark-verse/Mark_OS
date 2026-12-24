@@ -22,7 +22,7 @@ def build_registry(config: JarvisConfig, conn: sqlite3.Connection) -> ToolRegist
     register_file_tools(registry)
     register_more_file_tools(registry)
     register_write_tools(registry)
-    register_app_tools(registry)
+    register_app_tools(registry, config.apps.extra)
     register_clipboard_tools(registry)
     register_system_tools(registry)
     register_web_tools(registry)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
@@ -27,6 +28,12 @@ def readback(request: ApprovalRequest) -> str:
     if request.tool == "delete":
         count = len(args.get("paths", []))
         return f"Move {count} item{'s' if count != 1 else ''} to the Recycle Bin. Confirm?"
+    if request.tool == "edit_file":
+        return f"Change {Path(str(args.get('path', ''))).name} as shown. Confirm?"
+    if request.tool == "close_app":
+        return f"Close {args.get('app', 'the app')}? It may ask you to save first. Confirm?"
+    if request.tool == "open_app":
+        return f"Open {Path(str(args.get('path', ''))).name} in {args.get('app', 'the app')}. Confirm?"
     if request.tool == BUDGET_TOOL:
         when = "today" if args.get("period") == "day" else "this month"
         return f"Keep using Gemini past your budget for {when}? Confirm?"

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import webbrowser
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from pathlib import Path
 
 
@@ -27,6 +28,21 @@ class Platform(ABC):
 
     def write_clipboard(self, text: str) -> None:
         raise NotImplementedError("clipboard is not supported on this platform yet")
+
+    def open_app(self, name: str, path: Path | None, extra: Mapping[str, str]) -> str:
+        """Start an app by name, optionally with a file or folder. Returns what to tell the owner."""
+        raise NotImplementedError(_WINDOWS_ONLY)
+
+    def focus_window(self, query: str, extra: Mapping[str, str]) -> str:
+        """Bring an open window to the front (by app name or title words)."""
+        raise NotImplementedError(_WINDOWS_ONLY)
+
+    def close_app(self, name: str, extra: Mapping[str, str]) -> str:
+        """Ask an app to close the way its close button would (it may ask to save)."""
+        raise NotImplementedError(_WINDOWS_ONLY)
+
+
+_WINDOWS_ONLY = "Opening, switching to and closing apps works on Windows only for now."
 
 
 class GenericPlatform(Platform):

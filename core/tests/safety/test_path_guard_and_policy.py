@@ -167,3 +167,13 @@ def test_file_writes_outside_allowed_roots_are_blocked(sandbox: Path, tool: str,
     sensitive = engine.evaluate(spec.meta, {k: str(sandbox / ".ssh" / "id_rsa") for k in keys}
                                 | {"content": "x", "new_name": "b.txt"}, RequestContext(user_text="do it"))
     assert sensitive.decision is Decision.BLOCK
+
+
+@pytest.mark.parametrize(("name", "tier"), [("run.bat", RiskTier.CONSEQUENTIAL),
+                                            ("setup.EXE", RiskTier.CONSEQUENTIAL),
+                                            ("notes.txt", RiskTier.REVERSIBLE)])
+def test_open_app_with_a_script_path_asks(sandbox: Path, name: str, tier: RiskTier) -> None:
+    meta = ToolMeta("open_app", RiskTier.REVERSIBLE, False)
+    gate = PolicyEngine(PathGuard([sandbox])).evaluate(
+        meta, {"app": "notepad", "path": str(sandbox / "Downloads" / name)}, RequestContext(user_text="x"))
+    assert gate.tier == tier
