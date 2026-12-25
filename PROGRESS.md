@@ -172,8 +172,11 @@ platform, so nothing real opens or speaks). The safety test suite passes 100%.
 6. Right-click the tray icon for Show or hide, Stop everything, Settings and Quit. Closing the
    window keeps JARVIS in the tray.
 
+## In progress
+- **Phase 3: memory.** Plan drafted on 2026-12-25 in the 13:25 IST time box: docs/superpowers/plans/2026-12-25-phase3-memory.md (11 tasks, decisions and review focus). No Phase 3 code yet. Two points to confirm with the owner before building: Claude's memory tool does not apply (the brain is Gemini), and the local embedding model needs PyTorch (a large download), so vectors are planned as an optional extra after keyword search.
+
 ## Next
-1. **Phase 3: memory**, as in the spec (local embeddings, core profile, export and wipe).
+1. **Phase 3: memory**, as in the spec: build the plan above (profile, episodic and procedural memory, extraction, hybrid retrieval, Memory tab, document indexing, scenario 7, export and wipe).
 2. **Streaming replies** from Gemini (replies arrive whole for now).
 3. Phases 4 to 8 as in the spec: voice, vision and browser, Google and MCP, proactive features and
    computer use, packaging.
